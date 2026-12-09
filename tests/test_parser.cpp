@@ -1,9 +1,24 @@
 #include "parser.hpp"
+#include "sjson/exception.hpp"
 
 #include <cassert>
 #include <string>
+#include <string_view>
 
 using namespace sjson;
+
+// 期望解析 input 时抛出 SJsonParseError
+static bool parse_throws(std::string_view input) {
+    try {
+        Parser parser(input);
+        (void)parser.get();
+    } catch (const SJsonParseError&) {
+        return true;
+    } catch (...) {
+        return false;
+    }
+    return false;
+}
 
 int main() {
     // Null literal
@@ -377,146 +392,241 @@ int main() {
         assert(json.get<double>() == -1.7976931348623157e308);
     }
 
-    // // String
+    // String
+    {
+        Parser parser(R"("")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>().empty());
+        assert(json == Json(""));
+    }
+
+    {
+        Parser parser(R"("hello")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "hello");
+        assert(json == Json("hello"));
+    }
+
+    // String with surrounding whitespace
+    {
+        Parser parser("  \t\n \"hello\" \n\t  ");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "hello");
+    }
+
+    // String containing spaces
+    {
+        Parser parser(R"("hello world")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "hello world");
+    }
+
+    {
+        Parser parser(R"("  leading and trailing  ")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "  leading and trailing  ");
+    }
+
+    // String with digits and punctuation
+    {
+        Parser parser(R"("1234-5678 abc!@#")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "1234-5678 abc!@#");
+    }
+
+    // String with escape: newline
+    {
+        Parser parser(R"( "line1\nline2" )");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "line1\nline2");
+    }
+
+    // String with escape: tab
+    {
+        Parser parser(R"("col1\tcol2")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "col1\tcol2");
+    }
+
+    // String with escape: carriage return
+    {
+        Parser parser(R"("a\rb")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "a\rb");
+    }
+
+    // String with escape: backspace
+    {
+        Parser parser(R"("a\bb")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "a\bb");
+    }
+
+    // String with escape: form feed
+    {
+        Parser parser(R"("a\fb")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "a\fb");
+    }
+
+    // String with escaped quote
+    {
+        Parser parser(R"("say \"hi\"")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "say \"hi\"");
+    }
+
+    // String with escaped backslash
+    {
+        Parser parser(R"("a\\b")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "a\\b");
+    }
+
+    // String with escaped solidus
+    {
+        Parser parser(R"("a\/b")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "a/b");
+    }
+
+    // String with several escapes mixed together
+    {
+        Parser parser(R"("\t\n\r\b\f\\\/\"")");
+        auto json = parser.get();
+        assert(json.is<std::string>());
+        assert(json.get<std::string>() == "\t\n\r\b\f\\/\"");
+    }
+
+    // String with unicode escape
     // {
-    //     Parser parser("\"\"");
+    //     Parser parser(R"("\u0041")");
     //     auto json = parser.get();
     //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>().empty());
-    //     assert(json == Json(""));
+    //     assert(json.get<std::string>() == "A");
     // }
 
     // {
-    //     Parser parser("\"hello\"");
+    //     Parser parser(R"("\u0048\u0069")");
     //     auto json = parser.get();
     //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "hello");
-    //     assert(json == Json("hello"));
+    //     assert(json.get<std::string>() == "Hi");
     // }
 
-    // // String with surrounding whitespace
+    // // String containing raw UTF-8
     // {
-    //     Parser parser("  \t\n \"hello\" \n\t  ");
+    //     Parser parser(R"("你好")");
     //     auto json = parser.get();
     //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "hello");
+    //     assert(json.get<std::string>() == R"(你好)");
     // }
 
-    // // String containing spaces
-    // {
-    //     Parser parser("\"hello world\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "hello world");
-    // }
+    // === 失败用例 ===
 
-    // {
-    //     Parser parser("\"  leading and trailing  \"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "  leading and trailing  ");
-    // }
+    // 非法的 null 字面量
+    assert(parse_throws("n"));
+    assert(parse_throws("nu"));
+    assert(parse_throws("nul"));
+    assert(parse_throws("nulll"));
+    assert(parse_throws("nul1"));
+    assert(parse_throws("nuLL"));
 
-    // // String with digits and punctuation
-    // {
-    //     Parser parser("\"1234-5678 abc!@#\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "1234-5678 abc!@#");
-    // }
+    // 非法的布尔字面量
+    assert(parse_throws("t"));
+    assert(parse_throws("tru"));
+    assert(parse_throws("truee"));
+    assert(parse_throws("truE"));
+    assert(parse_throws("f"));
+    assert(parse_throws("fals"));
+    assert(parse_throws("falsee"));
+    assert(parse_throws("False"));
 
-    // // String with escape: newline
-    // {
-    //     Parser parser("\"line1\\nline2\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "line1\nline2");
-    // }
+    // 非法的值起始字符
+    assert(parse_throws("x"));
+    assert(parse_throws("a"));
+    assert(parse_throws("N"));
+    assert(parse_throws("@"));
+    assert(parse_throws(":"));
+    assert(parse_throws(","));
+    assert(parse_throws("]"));
+    assert(parse_throws("}"));
 
-    // // String with escape: tab
-    // {
-    //     Parser parser("\"col1\\tcol2\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "col1\tcol2");
-    // }
+    // 非法的字符串转义序列
+    assert(parse_throws(R"("\q")"));
+    assert(parse_throws(R"("\z")"));
+    assert(parse_throws(R"("\x")"));
+    assert(parse_throws(R"("\ ")"));
+    assert(parse_throws(R"("\0")"));
 
-    // // String with escape: carriage return
-    // {
-    //     Parser parser("\"a\\rb\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "a\rb");
-    // }
+    // 字符串中不允许出现未转义的控制字符
+    assert(parse_throws("\"a\nb\""));
+    assert(parse_throws("\"a\tb\""));
+    assert(parse_throws("\"a\rb\""));
+    assert(parse_throws("\"a\bb\""));
+    assert(parse_throws("\"a\fb\""));
 
-    // // String with escape: backspace
-    // {
-    //     Parser parser("\"a\\bb\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "a\bb");
-    // }
+    // === 待处理的异常用例（当前实现未正确抛出，修复后取消注释）===
 
-    // // String with escape: form feed
-    // {
-    //     Parser parser("\"a\\fb\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "a\fb");
-    // }
+    // 空输入 / 只有空白：peek() 越界，属于 UB
+    // assert(parse_throws(""));
+    // assert(parse_throws("   \t\n"));
 
-    // // String with escaped quote
-    // {
-    //     Parser parser("\"say \\\"hi\\\"\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "say \"hi\"");
-    // }
+    // 字符串未闭合 / 结尾是未完成的转义：consume() 越过末尾，属于 UB
+    // assert(parse_throws(R"("abc)"));
+    // assert(parse_throws(R"("abc\)"));
 
-    // // String with escaped backslash
-    // {
-    //     Parser parser("\"a\\\\b\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "a\\b");
-    // }
+    // 数字缺少有效数字：parse_double 使用了未初始化的 v
+    // assert(parse_throws("-"));
+    // assert(parse_throws("+"));
+    // assert(parse_throws("."));
+    // assert(parse_throws("-."));
 
-    // // String with escaped solidus
-    // {
-    //     Parser parser("\"a\\/b\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "a/b");
-    // }
+    // 数字尾部存在非法字符：from_chars 的返回值被忽略
+    // assert(parse_throws("12abc"));
+    // assert(parse_throws("1.2.3"));
+    // assert(parse_throws("1-2"));
+    // assert(parse_throws("1e"));
+    // assert(parse_throws("1e+"));
+    // assert(parse_throws("1e999999"));
 
-    // // String with several escapes mixed together
-    // {
-    //     Parser parser("\"\\t\\n\\r\\b\\f\\\\\\/\\\"\"");
-    //     auto json = parser.get();
-    //     assert(json.is<std::string>());
-    //     assert(json.get<std::string>() == "\t\n\r\b\f\\/\"");
-    // }
+    // 进制前缀后没有数字
+    // assert(parse_throws("0x"));
+    // assert(parse_throws("0b"));
+    // assert(parse_throws("0o"));
+    // assert(parse_throws("0xGG"));
+    // assert(parse_throws("0b102"));
+    // assert(parse_throws("0o8"));
 
-    // // String with unicode escape
-    // // {
-    // //     Parser parser("\"\\u0041\"");
-    // //     auto json = parser.get();
-    // //     assert(json.is<std::string>());
-    // //     assert(json.get<std::string>() == "A");
-    // // }
+    // 连续符号：consume_pm_sign() 只消费一次
+    // assert(parse_throws("--1"));
+    // assert(parse_throws("+-1"));
+    // assert(parse_throws("-+1"));
 
-    // // {
-    // //     Parser parser("\"\\u0048\\u0069\"");
-    // //     auto json = parser.get();
-    // //     assert(json.is<std::string>());
-    // //     assert(json.get<std::string>() == "Hi");
-    // // }
+    // 前导零不符合 JSON 标准，当前会被接受
+    // assert(parse_throws("01"));
 
-    // // // String containing raw UTF-8
-    // // {
-    // //     Parser parser("\"\xE4\xBD\xA0\xE5\xA5\xBD\"");
-    // //     auto json = parser.get();
-    // //     assert(json.is<std::string>());
-    // //     assert(json.get<std::string>() == "\xE4\xBD\xA0\xE5\xA5\xBD");
-    // // }
+    // 不完整的 \u 转义：当前直接把 'u' 当普通字符返回
+    // assert(parse_throws(R"("\u")"));
+    // assert(parse_throws(R"("\u12")"));
+    // assert(parse_throws(R"("\uZZZZ")"));
+    // assert(parse_throws(R"("\uD800")")); // 孤立的 UTF-16 代理项
+
+    // 值后面还有多余内容：当前不检查输入是否耗尽
+    // assert(parse_throws("null x"));
+    // assert(parse_throws("true x"));
+    // assert(parse_throws("42 43"));
 }

@@ -4,7 +4,6 @@
 
 using namespace sjson;
 
-
 int main() {
     Json::object_t object;
 

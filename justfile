@@ -20,6 +20,8 @@ HTTP_PROXY := "http://127.0.0.1:10808"
     just build
     ctest --test-dir {{BUILD_DIR}} --output-on-failure
 
+@format:
+    find src include tests examples -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +
 
 [arg("model", long="model")]
 [arg("small_model", long="small_model")]
@@ -54,4 +56,5 @@ HTTP_PROXY := "http://127.0.0.1:10808"
 
 # 将所有文件 amend，若取消则将暂存区文件移出
 @amend:
+  just format
   cd "{{justfile_directory()}}" && git add . && git commit --amend

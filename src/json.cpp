@@ -17,4 +17,4 @@ bool Json::operator==(const Json& other) const noexcept {
     return m_value == other.m_value;
 }
 
-}
+} // namespace sjson
