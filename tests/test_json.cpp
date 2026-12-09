@@ -5,6 +5,7 @@
 
 using namespace sjson;
 
+// 使用 assert，记得用 Debug 模式运行测试。
 int main() {
     // Null
     {

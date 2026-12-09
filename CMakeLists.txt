@@ -14,8 +14,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_library(
     sjson
     src/json.cpp
+    src/parser.cpp
 )
-
 add_library(sjson::sjson ALIAS sjson)
 
 target_include_directories(

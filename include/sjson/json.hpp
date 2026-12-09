@@ -1,5 +1,4 @@
 #include <utility>
-#include <optional>
 #include <vector>
 #include <map>
 #include <string>
@@ -13,7 +12,7 @@ public:
     using array_t = std::vector<Json>;
     using object_t = std::map<std::string, Json>;
     using value_t = std::variant<
-        std::nullopt_t,
+        std::nullptr_t,
         bool,
         int,
         double,
@@ -26,8 +25,8 @@ private:
     value_t m_value;
 
 public:
-    Json() : m_value(std::nullopt) {}
-    Json(std::nullopt_t) : m_value(std::nullopt) {}
+    Json() : m_value(nullptr) {}
+    Json(std::nullptr_t) : m_value(nullptr) {}
     Json(bool v) : m_value(v) {}
     Json(int v) : m_value(v) {}
     Json(double v) : m_value(v) {}
@@ -43,7 +42,7 @@ public:
     }
 
     bool is_null() const noexcept {
-        return std::holds_alternative<std::nullopt_t>(m_value);
+        return std::holds_alternative<std::nullptr_t>(m_value);
     }
 
     // 类型访问
@@ -67,7 +66,9 @@ public:
         return std::get_if<T>(&m_value);
     }
 
-    static Json parse(std::string_view input);
+    bool operator==(const Json&) const noexcept;
+
+    static Json parse(std::string_view);
     std::string dump() const;
 };
 
