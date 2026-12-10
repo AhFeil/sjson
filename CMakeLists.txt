@@ -15,6 +15,7 @@ add_library(
     sjson
     src/json.cpp
     src/parser.cpp
+    src/serializer.cpp
 )
 add_library(sjson::sjson ALIAS sjson)
 

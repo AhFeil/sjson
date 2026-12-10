@@ -20,6 +20,17 @@ public:
     }
 };
 
+class SJsonSerializeError : public std::exception {
+private:
+    std::string m_msg;
+
+public:
+    explicit SJsonSerializeError(const std::string& msg) : m_msg(msg) {}
+    const char* what() const noexcept override {
+        return m_msg.c_str();
+    }
+};
+
 } // namespace sjson
 
 #endif

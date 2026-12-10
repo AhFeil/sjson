@@ -9,6 +9,12 @@
 
 namespace sjson {
 
+struct SerializeOptions {
+    int indent = -1;
+    char indent_char = ' ';
+    bool ensure_ascii = false;
+};
+
 class Json {
 public:
     using array_t = std::vector<Json>;
@@ -63,7 +69,7 @@ public:
     bool operator==(const Json&) const noexcept;
 
     static Json parse(std::string_view);
-    std::string dump() const;
+    std::string dump(const SerializeOptions&) const;
 };
 
 } // namespace sjson

@@ -1,4 +1,5 @@
 #include "sjson/json.hpp"
+#include "serializer.hpp"
 
 namespace sjson {
 
@@ -6,8 +7,9 @@ Json Json::parse(std::string_view input) {
     return Json();
 }
 
-std::string Json::dump() const {
-    return std::string();
+std::string Json::dump(const SerializeOptions& option) const {
+    Serializer slr(option);
+    return slr.get(*this);
 }
 
 bool Json::operator==(const Json& other) const noexcept {
