@@ -1,11 +1,11 @@
 #include "parser.hpp"
-#include "sjson/exception.hpp"
 #include <cassert>
 #include <cctype>
 #include <charconv>
 #include <cstddef>
 #include <cstring>
 #include <format>
+#include <optional>
 
 constexpr char json_whitespace_chars[4] = {' ', '\t', '\n', '\r'};
 constexpr bool is_json_whitespace(char c) noexcept {
@@ -47,86 +47,83 @@ Json Parser::parse_value() {
 
 // 这里三种单值（number、bool、null）逻辑都是先找到结尾，然后校验、赋值，最后修改索引
 Json Parser::parse_null() {
-    auto end_pos = get_number_end();
-    if (end_pos - m_pos == 4 && m_input[m_pos] == 'n' && m_input[m_pos + 1] == 'u' &&
-        m_input[m_pos + 2] == 'l' && m_input[m_pos + 3] == 'l') {
-        m_pos = end_pos;
-        return Json(nullptr);
-    }
-    throw SJsonParseError(format("Unknow flag: {}", m_input.substr(m_pos, end_pos)));
+    auto end_pos = get_single_end();
+    if (end_pos - m_pos == 4 && consume_if(4, "null")) return Json(nullptr);
+    throw SJsonParseError(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_bool() {
-    auto end_pos = get_number_end();
-    if (end_pos - m_pos == 4 && m_input[m_pos] == 't' && m_input[m_pos + 1] == 'r' &&
-        m_input[m_pos + 2] == 'u' && m_input[m_pos + 3] == 'e') {
-        m_pos = end_pos;
-        return Json(true);
-    }
-    if (end_pos - m_pos == 5 && m_input[m_pos] == 'f' && m_input[m_pos + 1] == 'a' &&
-        m_input[m_pos + 2] == 'l' && m_input[m_pos + 3] == 's' && m_input[m_pos + 4] == 'e') {
-        m_pos = end_pos;
-        return Json(false);
-    }
-    throw SJsonParseError(format("Unknow flag: {}", m_input.substr(m_pos, end_pos)));
+    auto end_pos = get_single_end();
+    if (end_pos - m_pos == 4 && consume_if(4, "true")) return Json(true);
+    if (end_pos - m_pos == 5 && consume_if(5, "false")) return Json(false);
+    throw SJsonParseError(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_number() {
     auto end_pos = 0;
     char c = peek();
     if (std::isdigit(c) || c == '+' || c == '-' || c == '.') {
-        end_pos = get_number_end();
+        end_pos = get_single_end();
     } else {
         throw SJsonParseError(format("Unknow content since: {}", c));
     }
 
+    int sign = consume_pm_sign();
     auto pos = m_pos;
     auto res = parse_int(end_pos);
-    if (res.is_null()) {
-        m_pos = pos;
-        return parse_double(end_pos);
+    if (res.has_value()) {
+        return Json(sign * res.value());
     }
-    return res;
+    m_pos = pos;
+    return Json(sign * parse_double(end_pos));
 }
 
-// 保证当前 m_pos 指向数字第一个字符
-Json Parser::parse_int(size_t end_pos) {
-    int sign = consume_pm_sign();
+// 保证当前 m_pos 指向数字第一个字符，不含正负号
+optional<int> Parser::parse_int(size_t end_pos) {
     int base = 10;
-    if (peek() == '0') {
-        switch (peek(1)) {
+    if (end_pos - m_pos > 1 && peek() == '0') {
+        char c = peek(1);
+        switch (c) {
         case 'x':
         case 'X':
             base = 16;
-            consume(2);
             break;
         case 'b':
         case 'B':
             base = 2;
-            consume(2);
             break;
         case 'o':
         case 'O':
             base = 8;
-            consume(2);
             break;
+        default:
+            if (isdigit(c))
+                throw SJsonParseError(
+                    format("Leading zero is illegal: {}", m_input.substr(m_pos, 2)));
+            return optional<int>(); // 交给 double 尝试解析
         }
+        consume(2);
+        if (m_pos == end_pos)
+            throw SJsonParseError(format("Illegal number: {}", m_input.substr(m_pos - 2, 2)));
     }
     int v;
     auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v, base);
     if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
         m_pos = end_pos;
-        return Json(sign * v);
+        return optional<int>(v);
     }
-    return Json(nullptr);
+    return optional<int>(); // 交给 double 尝试解析
 }
 
-Json Parser::parse_double(size_t end_pos) {
-    int sign = consume_pm_sign();
+double Parser::parse_double(size_t end_pos) {
     double v;
-    std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v);
-    m_pos = end_pos;
-    return Json(sign * v);
+    auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v);
+    if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
+        m_pos = end_pos;
+        return v;
+    }
+    throw SJsonParseError(
+        format("Failed to parse number: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_string() {
@@ -148,43 +145,96 @@ Json Parser::parse_string() {
 }
 
 Json Parser::parse_array() {
-    return Json();
+    assert(peek() == '[');
+    consume();
+    Json::array_t arr;
+    while (true) {
+        skip_whitespace();
+        if (consume_if(']')) {
+            if (arr.size() > 0) throw SJsonParseError("Trailing comma");
+            break;
+        }
+        arr.push_back(parse_value());
+        skip_whitespace();
+        if (!consume_if(',')) {
+            if (consume_if(']')) {
+                break;
+            } else {
+                throw SJsonParseError("Unclosed array");
+            }
+        }
+    }
+    return arr;
 }
 
 Json Parser::parse_object() {
-    return Json();
+    assert(peek() == '{');
+    consume();
+    Json::object_t obj;
+    while (true) {
+        skip_whitespace();
+        if (consume_if('}')) {
+            if (obj.size() > 0) throw SJsonParseError("Trailing comma");
+            break;
+        }
+        if (peek() != '"') throw SJsonParseError("object key must be string");
+        string key = parse_string().get<string>();
+        if (obj.contains(key)) throw SJsonParseError(format("duplicate object key {}", key));
+        skip_whitespace();
+        if (!consume_if(':')) throw SJsonParseError("object key must followed by a colon");
+        skip_whitespace();
+        obj.insert({key, parse_value()});
+        skip_whitespace();
+        if (!consume_if(',')) {
+            if (consume_if('}')) {
+                break;
+            } else {
+                throw SJsonParseError("Unclosed object");
+            }
+        }
+    }
+    return obj;
 }
 
 void Parser::skip_whitespace() {
-    m_pos = get_whitespace_end();
-}
-
-// TODO 没有检查长度，下同
-void Parser::skip() {
-    ++m_pos;
+    while (m_pos < m_input.size() && is_json_whitespace(m_input[m_pos])) {
+        ++m_pos;
+    }
 }
 
 char Parser::peek() const {
+    if (m_pos >= m_input.size()) throw SJsonParseError("Invalid json format");
     return m_input[m_pos];
 }
 
-char Parser::peek(std::size_t index) const {
-    if (m_pos + index >= m_input.size()) return m_input.back();
-    return m_input[m_pos + index];
+// 需调用方保证不会越界
+char Parser::peek(std::size_t offset) const {
+    assert(m_pos + offset < m_input.size());
+    return m_input[m_pos + offset];
 }
 
 char Parser::consume() {
-    return m_input[m_pos++]; // TOOD 如果不接收返回值，是否会优化为 skip
+    if (m_pos >= m_input.size()) throw SJsonParseError("Go to end.");
+    return m_input[m_pos++];
 }
 
-void Parser::consume(std::size_t index) {
-    if (m_pos + index >= m_input.size()) m_pos = m_input.size();
-    m_pos = m_pos + index;
+// 需调用方保证不会越界
+void Parser::consume(std::size_t offset) {
+    assert(m_pos + offset <= m_input.size());
+    m_pos = m_pos + offset;
 }
 
 bool Parser::consume_if(char expected) {
-    if (expected == peek()) {
-        ++m_pos;
+    if (expected == consume()) return true;
+    --m_pos;
+    return false;
+}
+
+// 需调用方保证不会越界
+bool Parser::consume_if(size_t len, const string& str) {
+    assert(m_pos + len <= m_input.size());
+    if (m_input.compare(m_pos, len, str) == 0) {
+        m_pos += len;
         return true;
     }
     return false;
@@ -192,12 +242,15 @@ bool Parser::consume_if(char expected) {
 
 int Parser::consume_pm_sign() {
     int sign = 1;
-    if (peek() == '+') {
+    char c = peek();
+    if (c == '+') {
         consume();
-    } else if (peek() == '-') {
+    } else if (c == '-') {
         consume();
         sign = -1;
     }
+    c = peek();
+    if (c == '+' || c == '-') throw SJsonParseError("plus-minus sign is more than one", c);
     return sign;
 }
 
@@ -227,30 +280,12 @@ char Parser::consume_escape_char() {
     }
 }
 
-// 获得数字、null、bool 结尾的下一个
-std::size_t Parser::get_number_end() const {
+// 获得数字、null、bool 结尾的下一个或文件结尾
+// 确保不超出范围，使用者不可增加其值
+std::size_t Parser::get_single_end() const {
     std::size_t pos = m_pos;
     while (pos < m_input.size() && m_input[pos] != ',' && m_input[pos] != '}' &&
            m_input[pos] != ']' && !is_json_whitespace(m_input[pos])) {
-        ++pos;
-    }
-    return pos;
-}
-
-// 获得下一个逗号索引或者是 } ] 索引，不可用于字符串
-std::size_t Parser::get_next_comma() const {
-    std::size_t pos = m_pos;
-    while (pos < m_input.size() && m_input[pos] != ',' && m_input[pos] != '}' &&
-           m_input[pos] != ']') {
-        ++pos;
-    }
-    return pos;
-}
-
-// 获得下一个非空白索引
-std::size_t Parser::get_whitespace_end() const {
-    std::size_t pos = m_pos;
-    while (pos < m_input.size() && is_json_whitespace(m_input[pos])) {
         ++pos;
     }
     return pos;

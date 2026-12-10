@@ -1,4 +1,9 @@
+#ifndef PARSER_H
+#define PARSER_H
+
+#include "sjson/exception.hpp"
 #include "sjson/json.hpp"
+#include <optional>
 
 namespace sjson {
 
@@ -11,31 +16,37 @@ private:
     Json parse_null();
     Json parse_bool();
     Json parse_number();
-    Json parse_int(size_t);
-    Json parse_double(size_t);
     Json parse_string();
     Json parse_array();
     Json parse_object();
 
-    void skip();
+    std::optional<int> parse_int(size_t);
+    double parse_double(size_t);
+
     void skip_whitespace();
     char peek() const;
     char peek(std::size_t) const;
     char consume();
     void consume(std::size_t);
     bool consume_if(char expected);
+    bool consume_if(size_t len, const std::string& str);
     int consume_pm_sign(); // plus-minus sign
     char consume_escape_char();
-    std::size_t get_number_end() const;
-    std::size_t get_next_comma() const;
-    std::size_t get_whitespace_end() const;
+    std::size_t get_single_end() const;
 
 public:
     explicit Parser(std::string_view input) : m_input(input), m_pos(0) {}
 
     Json get() {
-        return parse_value();
+        skip_whitespace();
+        if (m_pos == m_input.size()) throw SJsonParseError("Invalid json, it is empty.");
+        auto json = parse_value();
+        skip_whitespace();
+        if (m_pos != m_input.size()) throw SJsonParseError("Invalid json, more than one value.");
+        return json;
     }
 };
 
 } // namespace sjson
+
+#endif

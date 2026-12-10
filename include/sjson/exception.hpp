@@ -1,3 +1,6 @@
+#ifndef SJSON_EXCEPTION_H
+#define SJSON_EXCEPTION_H
+
 #include <exception>
 #include <string>
 
@@ -18,3 +21,5 @@ public:
 };
 
 } // namespace sjson
+
+#endif

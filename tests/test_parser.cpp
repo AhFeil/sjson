@@ -392,6 +392,30 @@ int main() {
         assert(json.get<double>() == -1.7976931348623157e308);
     }
 
+    // 非法的数字：from_chars 返回值被忽略，或使用未初始化的值
+    assert(parse_throws("[12abc]"));
+    assert(parse_throws("[1.2.3]"));
+    assert(parse_throws("[1-2]"));
+    assert(parse_throws("[1e]"));
+    assert(parse_throws("[1e+]"));
+    assert(parse_throws("[1e999999]"));
+    assert(parse_throws("[-]"));
+    assert(parse_throws("[+]"));
+    assert(parse_throws("[.]"));
+    assert(parse_throws("[-.]"));
+    assert(parse_throws("[- 1]"));
+    assert(parse_throws("[-+1]"));
+    assert(parse_throws("[--1]"));
+    assert(parse_throws("[+-1]"));
+
+    // 进制前缀后没有合法数字
+    assert(parse_throws("[0x]"));
+    assert(parse_throws("[0b]"));
+    assert(parse_throws("[0o]"));
+    assert(parse_throws("[0xGG]"));
+    assert(parse_throws("[0b102]"));
+    assert(parse_throws("[0o8]"));
+
     // String
     {
         Parser parser(R"("")");
@@ -582,42 +606,42 @@ int main() {
     // === 待处理的异常用例（当前实现未正确抛出，修复后取消注释）===
 
     // 空输入 / 只有空白：peek() 越界，属于 UB
-    // assert(parse_throws(""));
-    // assert(parse_throws("   \t\n"));
+    assert(parse_throws(""));
+    assert(parse_throws("   \t\n"));
 
     // 字符串未闭合 / 结尾是未完成的转义：consume() 越过末尾，属于 UB
-    // assert(parse_throws(R"("abc)"));
-    // assert(parse_throws(R"("abc\)"));
+    assert(parse_throws(R"("abc)"));
+    assert(parse_throws(R"("abc\)"));
 
-    // 数字缺少有效数字：parse_double 使用了未初始化的 v
-    // assert(parse_throws("-"));
-    // assert(parse_throws("+"));
-    // assert(parse_throws("."));
-    // assert(parse_throws("-."));
+    // TODO 数字缺少有效数字：parse_double 使用了未初始化的 v
+    assert(parse_throws("-"));
+    assert(parse_throws("+"));
+    assert(parse_throws("."));
+    assert(parse_throws("-."));
 
     // 数字尾部存在非法字符：from_chars 的返回值被忽略
-    // assert(parse_throws("12abc"));
-    // assert(parse_throws("1.2.3"));
-    // assert(parse_throws("1-2"));
-    // assert(parse_throws("1e"));
-    // assert(parse_throws("1e+"));
-    // assert(parse_throws("1e999999"));
+    assert(parse_throws("12abc"));
+    assert(parse_throws("1.2.3"));
+    assert(parse_throws("1-2"));
+    assert(parse_throws("1e"));
+    assert(parse_throws("1e+"));
+    assert(parse_throws("1e999999"));
 
     // 进制前缀后没有数字
-    // assert(parse_throws("0x"));
-    // assert(parse_throws("0b"));
-    // assert(parse_throws("0o"));
-    // assert(parse_throws("0xGG"));
-    // assert(parse_throws("0b102"));
-    // assert(parse_throws("0o8"));
+    assert(parse_throws("0x"));
+    assert(parse_throws("0b"));
+    assert(parse_throws("0o"));
+    assert(parse_throws("0xGG"));
+    assert(parse_throws("0b102"));
+    assert(parse_throws("0o8"));
 
     // 连续符号：consume_pm_sign() 只消费一次
-    // assert(parse_throws("--1"));
-    // assert(parse_throws("+-1"));
-    // assert(parse_throws("-+1"));
+    assert(parse_throws("--1"));
+    assert(parse_throws("+-1"));
+    assert(parse_throws("-+1"));
 
     // 前导零不符合 JSON 标准，当前会被接受
-    // assert(parse_throws("01"));
+    assert(parse_throws("01"));
 
     // 不完整的 \u 转义：当前直接把 'u' 当普通字符返回
     // assert(parse_throws(R"("\u")"));
@@ -626,7 +650,7 @@ int main() {
     // assert(parse_throws(R"("\uD800")")); // 孤立的 UTF-16 代理项
 
     // 值后面还有多余内容：当前不检查输入是否耗尽
-    // assert(parse_throws("null x"));
-    // assert(parse_throws("true x"));
-    // assert(parse_throws("42 43"));
+    assert(parse_throws("null x"));
+    assert(parse_throws("true x"));
+    assert(parse_throws("42 43"));
 }

@@ -1,3 +1,6 @@
+#ifndef SJSON_H
+#define SJSON_H
+
 #include <map>
 #include <string>
 #include <utility>
@@ -64,3 +67,5 @@ public:
 };
 
 } // namespace sjson
+
+#endif
