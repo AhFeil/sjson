@@ -1,6 +1,7 @@
 #ifndef SJSON_H
 #define SJSON_H
 
+#include <initializer_list>
 #include <map>
 #include <string>
 #include <utility>
@@ -35,6 +36,41 @@ public:
     Json(array_t v) : m_value(std::move(v)) {}
     Json(object_t v) : m_value(std::move(v)) {}
 
+    // 用列表初始化构造 Json：
+    //   Json{1}                  -> 1        （单个非键值对元素直接取该值）
+    //   Json{1, 2, 3}            -> [1,2,3]  （普通列表构造成数组）
+    //   Json{{"a", 1}, {"b", 2}} -> {"a":1,"b":2} （键值对构造成对象）
+    // 键值对在列表里表现为 ["key", value] 这样一个双元素数组。
+    // 如果直接匹配到 object_t 构造，就不会进到这里面，因此把 item 当作单个 json 看就行。
+    Json(std::initializer_list<Json> values) {
+        if (values.size() == 0) {
+            m_value = nullptr;
+            return;
+        }
+
+        bool is_object = true;
+        for (const Json& item : values) {
+            const auto* arr = item.get_if<array_t>();
+            if (arr == nullptr || arr->size() != 2 || !arr->at(0).is<std::string>()) {
+                is_object = false;
+                break;
+            }
+        }
+        if (is_object) {
+            object_t obj;
+            for (const Json& item : values) {
+                const auto& arr = item.get<array_t>();
+                obj.emplace(arr.at(0).get<std::string>(), arr.at(1));
+            }
+            m_value = std::move(obj);
+            return;
+        }
+        if (values.size() == 1) {
+            m_value = (*values.begin()).m_value;
+            return;
+        }
+        m_value = array_t(values);
+    }
     // 类型判断
     template <typename T>
     bool is() const noexcept {
