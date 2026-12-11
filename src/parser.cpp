@@ -1,4 +1,5 @@
 #include "parser.hpp"
+#include "unicode.hpp"
 #include <cassert>
 #include <cctype>
 #include <charconv>
@@ -16,6 +17,7 @@ constexpr bool is_json_whitespace(char c) noexcept {
 }
 
 using namespace std;
+using namespace unicode;
 
 /*
     1. 需要确保 m_pos
@@ -75,7 +77,7 @@ Json Parser::parse_bool() {
 
 Json Parser::parse_number() {
     auto end_pos = 0;
-    char c = peek();
+    char c = peek_unchecked();
     if (std::isdigit(c) || c == '+' || c == '-' || c == '.') {
         end_pos = get_single_end();
     } else {
@@ -95,7 +97,7 @@ Json Parser::parse_number() {
 // 保证当前 m_pos 指向数字第一个字符，不含正负号
 optional<int> Parser::parse_int(size_t end_pos) {
     int base = 10;
-    if (end_pos - m_pos > 1 && peek() == '0') {
+    if (end_pos - m_pos > 1 && peek_unchecked() == '0') {
         char c = peek(1);
         switch (c) {
         case 'x':
@@ -141,15 +143,19 @@ double Parser::parse_double(size_t end_pos) {
 }
 
 Json Parser::parse_string() {
-    assert(peek() == '"');
+    assert(peek_unchecked() == '"');
     consume();
     string str;
     while (true) {
-        char c = consume();
+        const unsigned char c = consume();
         if (c == '\\') {
-            c = consume_escape_char();
+            consume_escape_char(str);
+            continue;
         } else if (c == '"') {
             break;
+        } else if (c >= 0x80) {
+            consume_utf8_char(str);
+            continue;
         } else if (c >= 0x00 && c <= 0x1F) {
             throw SJsonParseError("Invalid control charactor");
         }
@@ -159,7 +165,7 @@ Json Parser::parse_string() {
 }
 
 Json Parser::parse_array() {
-    assert(peek() == '[');
+    assert(peek_unchecked() == '[');
     consume();
     Json::array_t arr;
     while (true) {
@@ -182,7 +188,7 @@ Json Parser::parse_array() {
 }
 
 Json Parser::parse_object() {
-    assert(peek() == '{');
+    assert(peek_unchecked() == '{');
     consume();
     Json::object_t obj;
     while (true) {
@@ -216,18 +222,24 @@ void Parser::skip_whitespace() {
     }
 }
 
-char Parser::peek() const {
+unsigned char Parser::peek() const {
     if (m_pos >= m_input.size()) throw SJsonParseError("Invalid json format");
     return m_input[m_pos];
 }
 
 // 需调用方保证不会越界
-char Parser::peek(std::size_t offset) const {
+unsigned char Parser::peek(std::size_t offset) const {
     assert(m_pos + offset < m_input.size());
     return m_input[m_pos + offset];
 }
 
-char Parser::consume() {
+// 需调用方保证不会越界
+unsigned char Parser::peek_unchecked() const {
+    assert(m_pos < m_input.size());
+    return m_input[m_pos];
+}
+
+unsigned char Parser::consume() {
     if (m_pos >= m_input.size()) throw SJsonParseError("Go to end.");
     return m_input[m_pos++];
 }
@@ -238,7 +250,7 @@ void Parser::consume(std::size_t offset) {
     m_pos = m_pos + offset;
 }
 
-bool Parser::consume_if(char expected) {
+bool Parser::consume_if(unsigned char expected) {
     if (expected == consume()) return true;
     --m_pos;
     return false;
@@ -256,7 +268,7 @@ bool Parser::consume_if(size_t len, const string& str) {
 
 int Parser::consume_pm_sign() {
     int sign = 1;
-    char c = peek();
+    char c = peek_unchecked();
     if (c == '+') {
         consume();
     } else if (c == '-') {
@@ -268,29 +280,50 @@ int Parser::consume_pm_sign() {
     return sign;
 }
 
-char Parser::consume_escape_char() {
-    char c = consume();
+void Parser::consume_escape_char(string& str) {
+    const auto c = consume();
     switch (c) {
     case '"':
-        return '"';
+        str.push_back('"');
+        break;
     case '\\':
-        return '\\';
+        str.push_back('\\');
+        break;
     case '/':
-        return '/';
+        str.push_back('/');
+        break;
     case 'b':
-        return '\b';
+        str.push_back('\b');
+        break;
     case 'f':
-        return '\f';
+        str.push_back('\f');
+        break;
     case 'n':
-        return '\n';
+        str.push_back('\n');
+        break;
     case 'r':
-        return '\r';
+        str.push_back('\r');
+        break;
     case 't':
-        return '\t';
-    case 'u':
-        return 'u';
+        str.push_back('\t');
+        break;
+    case 'u': {
+        auto [codepoint, offset] = parse_unicode_escape(m_input, m_pos - 2);
+        consume(offset - 2);
+        encode_utf8(codepoint, str);
+        break;
+    }
     default:
         throw SJsonParseError(format("Invalid escape sequence {}", c));
+    }
+}
+
+void Parser::consume_utf8_char(string& str) {
+    std::size_t pos = m_pos - 1;
+    auto length = measure_utf8(m_input, pos);
+    consume(length - 1);
+    for (int i = 0; i < length; i++) {
+        str.push_back(m_input[pos + i]);
     }
 }
 

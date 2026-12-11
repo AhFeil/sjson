@@ -1,10 +1,11 @@
 #include "sjson/json.hpp"
+#include "parser.hpp"
 #include "serializer.hpp"
 
 namespace sjson {
 
 Json Json::parse(std::string_view input) {
-    return Json();
+    return Parser(input).get();
 }
 
 std::string Json::dump(const SerializeOptions& option) const {

@@ -1,0 +1,16 @@
+{
+  "service": "sjson-demo",
+  "version": "1.2.0",
+  "port": 8080,
+  "debug": false,
+  "greeting": "你好，世界",
+  "features": ["parser", "serializer", "unicode"],
+  "limits": {
+    "max_connections": 100,
+    "timeout_seconds": 30
+  },
+  "owner": {
+    "name": "Alice",
+    "email": "alice@example.com"
+  }
+}

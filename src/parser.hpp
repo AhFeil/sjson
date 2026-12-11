@@ -24,14 +24,16 @@ private:
     double parse_double(size_t);
 
     void skip_whitespace();
-    char peek() const;
-    char peek(std::size_t) const;
-    char consume();
+    unsigned char peek() const;
+    unsigned char peek(std::size_t) const;
+    unsigned char peek_unchecked() const;
+    unsigned char consume();
     void consume(std::size_t);
-    bool consume_if(char expected);
+    bool consume_if(unsigned char expected);
     bool consume_if(size_t len, const std::string& str);
     int consume_pm_sign(); // plus-minus sign
-    char consume_escape_char();
+    void consume_escape_char(std::string& str);
+    void consume_utf8_char(std::string& str);
     std::size_t get_single_end() const;
 
 public:

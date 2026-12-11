@@ -613,7 +613,7 @@ int main() {
     assert(parse_throws(R"("abc)"));
     assert(parse_throws(R"("abc\)"));
 
-    // TODO 数字缺少有效数字：parse_double 使用了未初始化的 v
+    // 数字缺少有效数字：parse_double 使用了未初始化的 v
     assert(parse_throws("-"));
     assert(parse_throws("+"));
     assert(parse_throws("."));

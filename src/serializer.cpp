@@ -1,13 +1,15 @@
 #include "serializer.hpp"
 #include "sjson/exception.hpp"
-#include "sjson/json.hpp"
+#include "unicode.hpp"
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <string>
 #include <system_error>
 
 using namespace std;
+using namespace unicode;
 
 namespace sjson {
 
@@ -59,6 +61,9 @@ void Serializer::put_int(int value) {
 }
 
 void Serializer::put_double(double value) {
+    if (!std::isfinite(value)) {
+        throw SJsonSerializeError(format("number '{}' is not representable in JSON", value));
+    }
     char buffer[64];
     auto [ptr, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
     if (ec != std::errc{}) {
@@ -69,7 +74,8 @@ void Serializer::put_double(double value) {
 
 void Serializer::put_string(const string& value) {
     m_out += '"';
-    for (unsigned char c : value) {
+    for (size_t i = 0; i < value.size(); ++i) {
+        unsigned char c = value.at(i);
         switch (c) {
         case '"':
             m_out += "\\\"";
@@ -103,6 +109,19 @@ void Serializer::put_string(const string& value) {
                 } else {
                     m_out.append(buffer, 2);
                 }
+            } else if (c >= 0x80) {
+                unsigned length;
+                if (m_option.ensure_ascii) {
+                    auto res = decode_utf8(value, i);
+                    length = res.second;
+                    escape_unicode(res.first, m_out);
+                } else {
+                    length = measure_utf8(value, i);
+                    for (int j = 0; j < length; j++) {
+                        m_out.push_back(value[i + j]);
+                    }
+                }
+                i += length - 1;
             } else {
                 m_out += c;
             }
@@ -130,10 +149,10 @@ void Serializer::put_array(const Json::array_t& value) {
         serialize(ele);
         is_first = false;
     }
+    --m_level;
     put_endl();
     put_indent();
     m_out += ']';
-    --m_level;
 }
 
 void Serializer::put_object(const Json::object_t& value) {
@@ -158,10 +177,10 @@ void Serializer::put_object(const Json::object_t& value) {
         serialize(val);
         is_first = false;
     }
+    --m_level;
     put_endl();
     put_indent();
     m_out += '}';
-    --m_level;
 }
 
 void Serializer::put_indent() {

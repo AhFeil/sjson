@@ -1,45 +1,13 @@
 #include "serializer.hpp"
 #include "sjson/json.hpp"
+#include "test_helpers.hpp"
 
 #include <cstdio>
-#include <exception>
-#include <initializer_list>
 #include <limits>
 #include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 using namespace sjson;
-
-/*
- * 2. ensure_ascii 完全没生效
-
- default 分支完全不看 m_option.ensure_ascii，所有 ≥ 0x80 的字节都被 m_ss.put(c) 原样写出。所以
- ensure_ascii = true 时中文、é、emoji 都不会被转义；而且代码按字节处理，没有码点概念，天然无法生成
- UTF-16 代理对。
-
- 解决：把「按字节遍历」改成「先解码出码点」。可以抽两个小函数：
-
- - decode_utf8(...)：从当前位置解出一个 char32_t，返回下一位置；
- - put_escape(char32_t cp)：输出 \uXXXX，若 cp > 0xFFFF 则拆成高代理 0xD800 + ((cp-0x10000) >> 10)
- 和低代理 0xDC00 + ((cp-0x10000) & 0x3FF)。
-
- put_string 的逻辑变成：控制字符（< 0x20）无论哪种模式都走 put_escape；其余按 ensure_ascii
- 决定是原样输出字节还是 put_escape。对象键复用 put_string，改一处两边都生效。这样 😀 才会输出
- "\ud83d\ude00"。
-
- 3. 不做 UTF-8 校验，非法序列被静默透传
-
- 现在是 for (unsigned char c : value) 原样拷贝，孤立续字节 \x80、截断序列、过长编码、ED A0
- 80（编码的代理项）、> U+10FFFF 都会直接写入输出，而测试期望抛 SJsonSerializeError（该类已定义在
- include/sjson/exception.hpp:23）。
-
- 解决：和上面的解码合并——解码时校验首字节/续字节范围，拒绝 overlong、拒绝 surrogate 区间、拒绝超出
- 0x10FFFF，失败即 throw SJsonSerializeError(...)。注意 ensure_ascii = false 也必须校验，不能只在
- ASCII 模式下走解码。
- *
- */
+using namespace sjson_test;
 
 // 序列化测试：全部通过 Json 类型直接构造，不使用 Parser。
 //
@@ -51,139 +19,8 @@ using namespace sjson;
 //   辅助平面字符输出为 UTF-16 代理对；
 // - double 输出能精确往返的最短形式；
 // - 无法表示的值（NaN、Infinity）和非法 UTF-8 必须抛出 std::exception。
-//
-// 当前 Serializer 尚未完全实现上述行为，因此部分用例会失败；
-// 测试不会在第一个失败处中止，而是打印全部失败项并在最后返回非零退出码。
 
 namespace {
-
-int g_total = 0;
-int g_failed = 0;
-
-std::string quote(std::string_view text) {
-    std::string out = "\"";
-    for (unsigned char ch : text) {
-        switch (ch) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\b':
-            out += "\\b";
-            break;
-        case '\f':
-            out += "\\f";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        default:
-            if (ch < 0x20 || ch >= 0x7f) {
-                char buffer[8];
-                std::snprintf(buffer, sizeof(buffer), "\\x%02x", ch);
-                out += buffer;
-            } else {
-                out += static_cast<char>(ch);
-            }
-        }
-    }
-    out += '"';
-    return out;
-}
-
-void report_failure(const char* file, int line, const std::string& message) {
-    ++g_failed;
-    std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, message.c_str());
-}
-
-void check_equal(const char* file, int line, std::string_view actual, std::string_view expected,
-                 const char* expression) {
-    ++g_total;
-    if (actual == expected) return;
-
-    report_failure(file, line,
-                   "expected " + quote(expected) + ", actual " + quote(actual) +
-                       " (expr: " + expression + ")");
-}
-
-#define CHECK_EQ(actual, expected) check_equal(__FILE__, __LINE__, (actual), (expected), #actual)
-
-#define CHECK_THROWS(expression)                                                                   \
-    do {                                                                                           \
-        ++g_total;                                                                                 \
-        bool caught_std = false;                                                                   \
-        bool caught_other = false;                                                                 \
-        try {                                                                                      \
-            (void)(expression);                                                                    \
-        } catch (const std::exception&) {                                                          \
-            caught_std = true;                                                                     \
-        } catch (...) {                                                                            \
-            caught_other = true;                                                                   \
-        }                                                                                          \
-        if (!caught_std) {                                                                         \
-            report_failure(                                                                        \
-                __FILE__, __LINE__,                                                                \
-                std::string(caught_other ? "threw a non-std::exception" : "did not throw") +       \
-                    " from: " #expression);                                                        \
-        }                                                                                          \
-    } while (false)
-
-// ---------- 构造辅助 ----------
-
-Json make_array(std::initializer_list<Json> items) {
-    return Json(Json::array_t(items));
-}
-
-Json make_object(std::initializer_list<std::pair<const std::string, Json>> items) {
-    return Json(Json::object_t(items));
-}
-
-SerializeOptions compact() {
-    return SerializeOptions{};
-}
-
-SerializeOptions indented(int width, char indent_char = ' ') {
-    SerializeOptions options;
-    options.indent = width;
-    options.indent_char = indent_char;
-    return options;
-}
-
-SerializeOptions ascii_only() {
-    SerializeOptions options;
-    options.ensure_ascii = true;
-    return options;
-}
-
-std::string dump(const Json& json, const SerializeOptions& options = compact()) {
-    Serializer serializer(options);
-    return serializer.get(json);
-}
-
-// 各种不在 UTF-8 中合法的字节序列
-std::vector<std::string> invalid_utf8_samples() {
-    return {
-        std::string(1, '\x80'),             // 孤立的续字节
-        std::string(1, '\xBF'),             // 孤立的续字节
-        std::string(1, '\xFF'),             // 非法首字节
-        std::string("\xC2", 1),             // 截断的 2 字节序列
-        std::string("\xC0\xAF", 2),         // 过长编码的 '/'
-        std::string("\xE0\x80\x80", 3),     // 过长编码的 U+0000
-        std::string("\xE4\xBD", 2),         // 截断的 3 字节序列（"你"）
-        std::string("\xE4\xBD\xFF", 3),     // 3 字节序列中的非法续字节
-        std::string("\xED\xA0\x80", 3),     // UTF-8 编码的代理项 U+D800
-        std::string("\xF0\x9F\x98", 3),     // 截断的 4 字节序列（"😀"）
-        std::string("\xF4\x90\x80\x80", 4), // 超出 U+10FFFF 的编码
-    };
-}
 
 // ---------- 基础类型 ----------
 
@@ -624,10 +461,4 @@ int main() {
     test_options_combined();
     test_exceptions();
     test_serializer_api();
-
-    std::printf("serializer tests: %d/%d checks passed\n", g_total - g_failed, g_total);
-    if (g_failed != 0) {
-        std::fprintf(stderr, "%d check(s) failed\n", g_failed);
-    }
-    return g_failed == 0 ? 0 : 1;
 }
