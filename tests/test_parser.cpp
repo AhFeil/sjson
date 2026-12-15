@@ -20,6 +20,19 @@ static bool parse_throws(std::string_view input) {
     return false;
 }
 
+// 期望解析 input 时抛出 SJsonParseError，且行号、列号与预期一致（均从 1 开始）
+static bool parse_throws_at(std::string_view input, unsigned row, unsigned column) {
+    try {
+        Parser parser(input);
+        (void)parser.get();
+    } catch (const SJsonParseError& e) {
+        return e.row_num() == row && e.column_num() == column;
+    } catch (...) {
+        return false;
+    }
+    return false;
+}
+
 int main() {
     // Null literal
     {
@@ -653,4 +666,32 @@ int main() {
     assert(parse_throws("null x"));
     assert(parse_throws("true x"));
     assert(parse_throws("42 43"));
+
+    // ===== 行号与列号 =====
+
+    // 单行：行列均从 1 开始，指向出错的字符
+    assert(parse_throws_at("x", 1, 1));
+    assert(parse_throws_at("  x", 1, 3));
+    assert(parse_throws_at("\t x", 1, 3));
+    assert(parse_throws_at("null x", 1, 6));
+    assert(parse_throws_at("true x", 1, 6));
+    assert(parse_throws_at("42 43", 1, 4));
+    assert(parse_throws_at("[1, x]", 1, 5));
+    assert(parse_throws_at(R"({"a" xyz})", 1, 6));
+
+    // 多行：跳过换行后行号递增，列号从新行的 1 重新开始
+    assert(parse_throws_at("\nx", 2, 1));
+    assert(parse_throws_at("\n  x", 2, 3));
+    assert(parse_throws_at("\r\nx", 2, 1));
+    assert(parse_throws_at("\n\n\nx", 4, 1));
+    assert(parse_throws_at("  \n\tx", 2, 2));
+
+    // 嵌套结构中的多行位置
+    assert(parse_throws_at("[\n  1,\n  x\n]", 3, 3));
+    assert(parse_throws_at("{\n  \"a\" xyz\n}", 2, 7));
+
+    // 字符串中的非法控制字符与非法转义：位置指向该字符本身
+    assert(parse_throws_at("\"a\nb\"", 1, 3));
+    assert(parse_throws_at("\"a\tb\"", 1, 3));
+    assert(parse_throws_at(R"("\q")", 1, 3));
 }

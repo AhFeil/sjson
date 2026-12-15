@@ -11,7 +11,6 @@ private:
     SerializeOptions m_option;
     std::string m_out;
     unsigned m_level;
-    bool is_over;
 
     void serialize(const Json&);
     void put_null();
@@ -27,12 +26,11 @@ private:
     void put_space();
 
 public:
-    Serializer(SerializeOptions option) : m_option(option), m_level(0), is_over(false) {}
+    Serializer(SerializeOptions option) : m_option(option), m_level(0) {}
 
     std::string get(const Json& json) {
-        if (!is_over) {
+        if (m_out.empty()) {
             serialize(json);
-            is_over = true;
         }
         return m_out;
     }

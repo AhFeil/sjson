@@ -9,14 +9,20 @@ namespace sjson {
 class SJsonParseError : public std::exception {
 private:
     std::string m_msg;
-    int row; // 合法值从 1 开始
-    int column;
+    unsigned row; // 合法值从 1 开始
+    unsigned column;
 
 public:
-    explicit SJsonParseError(const std::string& msg, int r = 0, int c = 0)
+    explicit SJsonParseError(const std::string& msg, unsigned r = 0, unsigned c = 0)
         : m_msg(msg), row(r), column(c) {}
     const char* what() const noexcept override {
         return m_msg.c_str();
+    }
+    unsigned row_num() const noexcept {
+        return row;
+    }
+    unsigned column_num() const noexcept {
+        return column;
     }
 };
 

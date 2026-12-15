@@ -1,4 +1,5 @@
 #include "parser.hpp"
+#include "helper.hpp"
 #include "unicode.hpp"
 #include <cassert>
 #include <cctype>
@@ -65,14 +66,14 @@ Json Parser::parse_value() {
 Json Parser::parse_null() {
     auto end_pos = get_single_end();
     if (end_pos - m_pos == 4 && consume_if(4, "null")) return Json(nullptr);
-    throw SJsonParseError(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_bool() {
     auto end_pos = get_single_end();
     if (end_pos - m_pos == 4 && consume_if(4, "true")) return Json(true);
     if (end_pos - m_pos == 5 && consume_if(5, "false")) return Json(false);
-    throw SJsonParseError(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_number() {
@@ -81,7 +82,7 @@ Json Parser::parse_number() {
     if (std::isdigit(c) || c == '+' || c == '-' || c == '.') {
         end_pos = get_single_end();
     } else {
-        throw SJsonParseError(format("Unknow content since: {}", c));
+        throw gen_exp(format("Unknow content since: {}", c));
     }
 
     int sign = consume_pm_sign();
@@ -90,7 +91,7 @@ Json Parser::parse_number() {
     if (res.has_value()) {
         return Json(sign * res.value());
     }
-    m_pos = pos;
+    jump(pos);
     return Json(sign * parse_double(end_pos));
 }
 
@@ -114,18 +115,17 @@ optional<int> Parser::parse_int(size_t end_pos) {
             break;
         default:
             if (isdigit(c))
-                throw SJsonParseError(
-                    format("Leading zero is illegal: {}", m_input.substr(m_pos, 2)));
+                throw gen_exp(format("Leading zero is illegal: {}", m_input.substr(m_pos, 2)));
             return optional<int>(); // 交给 double 尝试解析
         }
         consume(2);
         if (m_pos == end_pos)
-            throw SJsonParseError(format("Illegal number: {}", m_input.substr(m_pos - 2, 2)));
+            throw gen_exp(format("Illegal number: {}", m_input.substr(m_pos - 2, 2)));
     }
     int v;
     auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v, base);
     if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
-        m_pos = end_pos;
+        jump(end_pos);
         return optional<int>(v);
     }
     return optional<int>(); // 交给 double 尝试解析
@@ -135,11 +135,10 @@ double Parser::parse_double(size_t end_pos) {
     double v;
     auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v);
     if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
-        m_pos = end_pos;
+        jump(end_pos);
         return v;
     }
-    throw SJsonParseError(
-        format("Failed to parse number: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(format("Failed to parse number: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_string() {
@@ -157,7 +156,8 @@ Json Parser::parse_string() {
             consume_utf8_char(str);
             continue;
         } else if (c >= 0x00 && c <= 0x1F) {
-            throw SJsonParseError("Invalid control charactor");
+            // -1 是因为上方先消费，位置偏右
+            throw SJsonParseError("Invalid control charactor", m_row, m_column - 1);
         }
         str.push_back(c);
     }
@@ -167,11 +167,13 @@ Json Parser::parse_string() {
 Json Parser::parse_array() {
     assert(peek_unchecked() == '[');
     consume();
+    CounterGuard cg{m_level};
+    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
     Json::array_t arr;
     while (true) {
         skip_whitespace();
         if (consume_if(']')) {
-            if (arr.size() > 0) throw SJsonParseError("Trailing comma");
+            if (arr.size() > 0) throw gen_exp("Trailing comma");
             break;
         }
         arr.push_back(parse_value());
@@ -180,7 +182,7 @@ Json Parser::parse_array() {
             if (consume_if(']')) {
                 break;
             } else {
-                throw SJsonParseError("Unclosed array");
+                throw gen_exp("Unclosed array");
             }
         }
     }
@@ -190,18 +192,20 @@ Json Parser::parse_array() {
 Json Parser::parse_object() {
     assert(peek_unchecked() == '{');
     consume();
+    CounterGuard cg{m_level};
+    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
     Json::object_t obj;
     while (true) {
         skip_whitespace();
         if (consume_if('}')) {
-            if (obj.size() > 0) throw SJsonParseError("Trailing comma");
+            if (obj.size() > 0) throw gen_exp("Trailing comma");
             break;
         }
-        if (peek() != '"') throw SJsonParseError("object key must be string");
+        if (peek() != '"') throw gen_exp("object key must be string");
         string key = parse_string().get<string>();
-        if (obj.contains(key)) throw SJsonParseError(format("duplicate object key {}", key));
+        if (obj.contains(key)) throw gen_exp(format("duplicate object key {}", key));
         skip_whitespace();
-        if (!consume_if(':')) throw SJsonParseError("object key must followed by a colon");
+        if (!consume_if(':')) throw gen_exp("object key must followed by a colon");
         skip_whitespace();
         obj.insert({key, parse_value()});
         skip_whitespace();
@@ -209,7 +213,7 @@ Json Parser::parse_object() {
             if (consume_if('}')) {
                 break;
             } else {
-                throw SJsonParseError("Unclosed object");
+                throw gen_exp("Unclosed object");
             }
         }
     }
@@ -218,12 +222,18 @@ Json Parser::parse_object() {
 
 void Parser::skip_whitespace() {
     while (m_pos < m_input.size() && is_json_whitespace(m_input[m_pos])) {
+        if (m_input[m_pos] == '\n') {
+            ++m_row;
+            m_column = 1;
+        } else {
+            ++m_column;
+        }
         ++m_pos;
     }
 }
 
 unsigned char Parser::peek() const {
-    if (m_pos >= m_input.size()) throw SJsonParseError("Invalid json format");
+    if (m_pos >= m_input.size()) throw gen_exp("Invalid json format");
     return m_input[m_pos];
 }
 
@@ -240,18 +250,21 @@ unsigned char Parser::peek_unchecked() const {
 }
 
 unsigned char Parser::consume() {
-    if (m_pos >= m_input.size()) throw SJsonParseError("Go to end.");
+    if (m_pos >= m_input.size()) throw gen_exp("Go to end.");
+    ++m_column;
     return m_input[m_pos++];
 }
 
 // 需调用方保证不会越界
 void Parser::consume(std::size_t offset) {
     assert(m_pos + offset <= m_input.size());
-    m_pos = m_pos + offset;
+    m_column += offset;
+    m_pos += offset;
 }
 
 bool Parser::consume_if(unsigned char expected) {
     if (expected == consume()) return true;
+    --m_column;
     --m_pos;
     return false;
 }
@@ -260,10 +273,19 @@ bool Parser::consume_if(unsigned char expected) {
 bool Parser::consume_if(size_t len, const string& str) {
     assert(m_pos + len <= m_input.size());
     if (m_input.compare(m_pos, len, str) == 0) {
+        m_column += len;
         m_pos += len;
         return true;
     }
     return false;
+}
+
+// 需调用方保证不会越界
+void Parser::jump(std::size_t t_pos) {
+    assert(t_pos >= 0 && t_pos <= m_input.size());
+    int offset = t_pos - m_pos;
+    m_column += offset;
+    m_pos = t_pos;
 }
 
 int Parser::consume_pm_sign() {
@@ -276,7 +298,7 @@ int Parser::consume_pm_sign() {
         sign = -1;
     }
     c = peek();
-    if (c == '+' || c == '-') throw SJsonParseError("plus-minus sign is more than one", c);
+    if (c == '+' || c == '-') throw gen_exp("plus-minus sign is more than one");
     return sign;
 }
 
@@ -314,13 +336,13 @@ void Parser::consume_escape_char(string& str) {
         break;
     }
     default:
-        throw SJsonParseError(format("Invalid escape sequence {}", c));
+        throw SJsonParseError(format("Invalid escape sequence {}", c), m_row, m_column - 1);
     }
 }
 
 void Parser::consume_utf8_char(string& str) {
     std::size_t pos = m_pos - 1;
-    auto length = measure_utf8(m_input, pos);
+    auto length = measure_utf8(m_input, pos); // TODO 异常没有携带行号列号
     consume(length - 1);
     for (int i = 0; i < length; i++) {
         str.push_back(m_input[pos + i]);

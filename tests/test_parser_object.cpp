@@ -484,6 +484,23 @@ int main() {
     assert(parse_throws("{\"a\":\"a\nb\"}"));
     assert(parse_throws("{\"a\":\"a\tb\"}"));
 
+    // 最大递归深度：恰好 MAX_RECURSION_LEVEL 层允许通过，超过一层抛出异常
+    {
+        auto nested = [](unsigned depth) {
+            std::string input;
+            for (unsigned i = 0; i < depth; ++i)
+                input += R"({"a":)";
+            input += "null";
+            for (unsigned i = 0; i < depth; ++i)
+                input += "}";
+            return input;
+        };
+
+        auto ok = parse_object(nested(Parser::MAX_RECURSION_LEVEL));
+        assert(ok.size() == 1);
+        assert(parse_throws(nested(Parser::MAX_RECURSION_LEVEL + 1)));
+    }
+
     // 对象结束后还有多余输入
     assert(parse_throws("{}}"));
     assert(parse_throws(R"({"a":1}})"));
