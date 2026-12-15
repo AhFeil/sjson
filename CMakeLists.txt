@@ -35,6 +35,41 @@ target_compile_definitions(
     sjson_example PRIVATE SJSON_EXAMPLE_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/examples/config.json"
 )
 
+
+project(
+    bjson
+    VERSION 0.1.0
+    LANGUAGES CXX
+)
+
+add_library(
+    bjson
+    src/bjson.cpp
+    src/retriever.cpp
+    src/arena.cpp
+    src/json.cpp
+    src/parser.cpp
+    src/serializer.cpp
+    src/unicode.cpp
+)
+add_library(sjson::bjson ALIAS bjson)
+
+target_include_directories(
+    bjson
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+           $<INSTALL_INTERFACE:include>
+)
+
+target_compile_features(bjson PUBLIC cxx_std_20)
+
+add_executable(bjson_example examples/bjson_basic.cpp)
+
+target_link_libraries(bjson_example PRIVATE sjson::bjson)
+target_compile_definitions(
+    bjson_example PRIVATE BJSON_EXAMPLE_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/examples/config.json"
+)
+
+
 option(SJSON_BUILD_TESTS "Build tests" ON)
 
 if(SJSON_BUILD_TESTS)

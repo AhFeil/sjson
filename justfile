@@ -6,6 +6,7 @@ HTTP_PROXY := "http://127.0.0.1:10808"
 @run:
     just build
     {{BUILD_DIR}}/sjson_example
+    {{BUILD_DIR}}/bjson_example
 
 # 创建构建目录
 @make_build:
