@@ -3,10 +3,13 @@
 
 #include "sjson/bjson_inner.hpp"
 #include "sjson/exception.hpp"
+#include <cassert>
 #include <cstdint>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 constexpr size_t align_up(size_t value, size_t alignment) {
@@ -39,6 +42,9 @@ protected:
     unsigned m_column;
     unsigned m_level;
 
+    std::optional<int64_t> parse_int(size_t);
+    double parse_double(size_t);
+
     unsigned char peek() const;
     unsigned char peek(std::size_t) const;
     unsigned char peek_unchecked() const;
@@ -67,15 +73,11 @@ struct MemoryLayout {
     std::uint32_t object_start;
     std::uint32_t string_start;
 
+    std::uint32_t length;
+
     std::uint32_t inc_arr_ele() {
         auto start = array_start;
         array_start += sizeof(JsonNode);
-        return start;
-    }
-
-    std::uint32_t inc_obj_val() {
-        auto start = object_start;
-        object_start += sizeof(JsonNode);
         return start;
     }
 
@@ -85,10 +87,20 @@ struct MemoryLayout {
         return start;
     }
 
-    std::uint32_t inc_str(std::uint32_t length) {
+    std::uint32_t inc_obj_val() {
         auto start = object_start;
-        object_start += length;
+        object_start += sizeof(JsonNode);
         return start;
+    }
+
+    std::uint32_t inc_str(std::uint32_t length) {
+        auto start = string_start;
+        string_start += length;
+        return start;
+    }
+
+    std::pair<char*, uint32_t> str_range(Arena& arena) {
+        return {static_cast<char*>(arena.get_ptr(string_start)), length - string_start};
     }
 
     std::pair<std::uint32_t, std::uint32_t> reserve_obj_entry_range(std::uint32_t number) {
@@ -131,14 +143,17 @@ struct ContainerInfo {
 struct ParseStats {
     unsigned array_elements = 0;
     unsigned object_entries = 0;
-    unsigned string_bytes = 0;
+    unsigned string_bytes = MAX_INLINE_STRING_SIZE; // TODO
 
     std::vector<ContainerInfo> containers;
+    mutable unsigned m_index = 0;
 
-    std::uint32_t length;
-    MemoryLayout layout; // TODO 把 length 放到 layout ，让 cal_layout 返回 layout
+    const ContainerInfo& get_container_info() const {
+        assert(m_index < containers.size());
+        return containers[m_index++];
+    }
 
-    void cal_layout() {
+    MemoryLayout cal_layout() {
         std::uint32_t root_size = sizeof(JsonNode); // 前 16 字节放 root 节点
         std::uint32_t array_size = sizeof(JsonNode) * array_elements;
         std::uint32_t object_size = sizeof(ObjectEntry) * object_entries;
@@ -146,15 +161,23 @@ struct ParseStats {
         std::uint32_t array_start = align_up(root_size, 8);
         std::uint32_t object_start = align_up(array_start + array_size, 8);
         std::uint32_t string_start = align_up(object_start + object_size, 8);
-        length = align_up(string_start + string_bytes, 8);
-        layout = MemoryLayout(0, array_start, object_start, string_start);
+        auto length = align_up(string_start + string_bytes, 8);
+        return MemoryLayout(0, array_start, object_start, string_start, length);
+    }
+
+    bool check_consumed() {
+        return array_elements == 0 && object_entries == 0 &&
+               string_bytes == MAX_INLINE_STRING_SIZE && m_index == containers.size();
     }
 
     friend std::ostream& operator<<(std::ostream& os, const ParseStats& stats) {
         os << "array_elements: " << stats.array_elements << std::endl
            << "object_entries: " << stats.object_entries << std::endl
-           << "string_bytes: " << stats.string_bytes << std::endl
-           << "length: " << stats.length << std::endl;
+           << "string_bytes: " << stats.string_bytes << std::endl;
+        for (const auto& c : stats.containers) {
+            os << static_cast<int>(c.type) << ", ";
+        }
+        os << std::endl;
         return os;
     }
 };

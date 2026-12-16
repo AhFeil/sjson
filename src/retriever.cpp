@@ -70,17 +70,7 @@ double Retriever::as_float() const {
 }
 
 string_view Retriever::as_string() const {
-    if (m_node.meta.type() == JsonType::String) {
-        const char* raw = static_cast<const char*>(m_arena.get_ptr(m_node.container.offset));
-        string_view sv(raw, m_node.container.size);
-        return sv;
-    }
-    if (m_node.meta.type() == JsonType::Chars) {
-        const char* raw = reinterpret_cast<const char*>(m_node.meta.c);
-        string_view sv(raw, m_node.meta.aux());
-        return sv;
-    }
-    throw runtime_error("type is wrong, not string");
+    return m_node.as_string(m_arena);
 }
 
 int64_t Retriever::as_integer() const {

@@ -3,8 +3,9 @@
 
 #include "scanner.hpp"
 #include "sjson/json.hpp"
-#include <optional>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace sjson {
 
@@ -20,9 +21,6 @@ private:
     Json parse_string();
     Json parse_array();
     Json parse_object();
-
-    std::optional<int> parse_int(size_t);
-    double parse_double(size_t);
 
     int consume_pm_sign(); // plus-minus sign
     void consume_escape_char(std::string& str);
@@ -42,5 +40,67 @@ public:
 };
 
 } // namespace sjson
+
+namespace bjson {
+
+class StrProxy {
+private:
+    char* m_data;
+    uint32_t m_capacity;
+    uint32_t m_index;
+
+public:
+    StrProxy(char* data, uint32_t capacity) : m_data(data), m_capacity(capacity), m_index(0) {}
+    StrProxy(std::pair<char*, uint32_t> p) : StrProxy(p.first, p.second) {}
+
+    void push_back(char c) {
+        if (m_index >= m_capacity) throw std::runtime_error("exceed length");
+        m_data[m_index++] = c;
+    }
+
+    uint32_t length() {
+        return m_index;
+    }
+
+    std::string_view sv() {
+        return std::string_view(m_data, m_index);
+    }
+};
+
+class Parser : public ScannerBase {
+public:
+    static const unsigned MAX_RECURSION_LEVEL = JsonScanner::MAX_RECURSION_LEVEL;
+
+private:
+    Arena& m_arena;
+    MemoryLayout& m_layout;
+    ParseStats& m_stats;
+
+    void construct_value(uint32_t);
+    void parse_null(uint32_t);
+    void parse_bool(uint32_t);
+    void parse_number(uint32_t);
+    void parse_string(uint32_t, bool);
+    void parse_array(uint32_t);
+    void parse_object(uint32_t);
+
+    int consume_pm_sign();
+    void consume_escape_char(StrProxy&);
+    void consume_utf8_char(StrProxy&);
+
+public:
+    explicit Parser(std::string_view input, Arena& arena, MemoryLayout& layout, ParseStats& stats)
+        : ScannerBase(input), m_arena(arena), m_layout(layout), m_stats(stats) {}
+
+    void construct() {
+        skip_whitespace();
+        if (m_pos == m_input.size()) throw gen_exp("Invalid json, it is empty.");
+        construct_value(m_layout.root);
+        skip_whitespace();
+        if (m_pos != m_input.size()) throw gen_exp("Invalid json, more than one value.");
+    }
+};
+
+} // namespace bjson
 
 #endif

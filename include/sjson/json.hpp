@@ -1,9 +1,11 @@
 #ifndef SJSON_H
 #define SJSON_H
 
+#include <cstdint>
 #include <initializer_list>
 #include <map>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -20,7 +22,8 @@ class Json {
 public:
     using array_t = std::vector<Json>;
     using object_t = std::map<std::string, Json>;
-    using value_t = std::variant<std::nullptr_t, bool, int, double, std::string, array_t, object_t>;
+    using value_t =
+        std::variant<std::nullptr_t, bool, int64_t, double, std::string, array_t, object_t>;
 
 private:
     value_t m_value;
@@ -29,7 +32,9 @@ public:
     Json() : m_value(nullptr) {}
     Json(std::nullptr_t) : m_value(nullptr) {}
     Json(bool v) : m_value(v) {}
-    Json(int v) : m_value(v) {}
+    template <typename T>
+        requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+    Json(T v) : m_value(static_cast<int64_t>(v)) {}
     Json(double v) : m_value(v) {}
     Json(std::string v) : m_value(std::move(v)) {}
     Json(const char* v) : m_value(std::string(v)) {}
@@ -71,10 +76,14 @@ public:
         }
         m_value = array_t(values);
     }
+
+    template <typename T>
+    using value_type_t = std::conditional_t<std::is_same_v<T, int>, int64_t, T>;
+
     // 类型判断
     template <typename T>
     bool is() const noexcept {
-        return std::holds_alternative<T>(m_value);
+        return std::holds_alternative<value_type_t<T>>(m_value);
     }
 
     bool is_null() const noexcept {
@@ -83,13 +92,13 @@ public:
 
     // 类型访问
     template <typename T>
-    const T& get() const {
-        return std::get<T>(m_value);
+    const value_type_t<T>& get() const {
+        return std::get<value_type_t<T>>(m_value);
     }
 
     template <typename T>
-    T& get() {
-        return std::get<T>(m_value);
+    value_type_t<T>& get() {
+        return std::get<value_type_t<T>>(m_value);
     }
 
     template <typename T>

@@ -18,8 +18,8 @@ void Serializer::serialize(const Json& json) {
         put_string(json.get<string>());
         return;
     }
-    if (json.is<int>()) {
-        put_int(json.get<int>());
+    if (json.is<int64_t>()) {
+        put_int(json.get<int64_t>());
         return;
     }
     if (json.is<double>()) {
@@ -51,7 +51,7 @@ void Serializer::put_bool(bool value) {
     m_out += (value ? "true" : "false");
 }
 
-void Serializer::put_int(int value) {
+void Serializer::put_int(int64_t value) {
     char buffer[32];
     auto [ptr, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
     if (ec != std::errc{}) {

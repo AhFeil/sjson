@@ -122,28 +122,6 @@ pair<char32_t, unsigned> decode_utf8(const string_view& input, size_t pos) {
     return {codepoint, length};
 }
 
-void encode_utf8(char32_t codepoint, string& output) {
-    if (codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) {
-        throw std::runtime_error("Invalid Unicode codepoint");
-    }
-
-    if (codepoint <= 0x7F) {
-        output.push_back(static_cast<char>(codepoint));
-    } else if (codepoint <= 0x7FF) {
-        output.push_back(static_cast<char>(0xC0 | (codepoint >> 6)));
-        output.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-    } else if (codepoint <= 0xFFFF) {
-        output.push_back(static_cast<char>(0xE0 | (codepoint >> 12)));
-        output.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-        output.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-    } else {
-        output.push_back(static_cast<char>(0xF0 | (codepoint >> 18)));
-        output.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F)));
-        output.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-        output.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-    }
-}
-
 pair<char32_t, unsigned> parse_unicode_escape(const string_view& input, size_t pos) {
     if (pos + 6 > input.size() || input[pos] != '\\' || input[pos + 1] != 'u') {
         throw std::runtime_error("Missing Unicode escape");

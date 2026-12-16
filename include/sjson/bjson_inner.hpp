@@ -3,7 +3,8 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <string>
+#include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace bjson {
@@ -46,43 +47,6 @@ struct JsonMeta {
         m_value = (m_value & 0x0F) | ((v & 0x0F) << 4);
     }
 };
-
-struct JsonNode {
-    JsonMeta meta;
-
-    union {
-        int64_t integer;
-        double floating;
-
-        struct {
-            uint8_t c[8];
-        } chars;
-
-        struct {
-            uint32_t offset;
-            uint32_t size;
-        } container;
-    };
-
-    JsonNode() : meta(JsonType::Null) {}
-    JsonNode(JsonType t) : meta(t) {} // 仅用于 null, true, false
-    JsonNode(JsonType t, int64_t integer) : meta(t), integer(integer) {}
-    JsonNode(JsonType t, double floating) : meta(t), floating(floating) {}
-    JsonNode(JsonType t, const std::string& str) : meta(t) {
-        uint8_t length =
-            str.length() > MAX_INLINE_STRING_SIZE ? MAX_INLINE_STRING_SIZE : str.length();
-        meta.set_aux(length);
-        for (int i = 0; i < length; ++i) {
-            meta.c[i] = str[i];
-        }
-    }
-    JsonNode(JsonType t, uint32_t offset, uint32_t size) : meta(t), container(offset, size) {}
-};
-
-static_assert(sizeof(JsonMeta) == 8);
-static_assert(sizeof(JsonNode) == 16);
-static_assert(alignof(JsonNode) >= alignof(double));
-static_assert(static_cast<uint8_t>(JsonType::Max) <= 0x0F);
 
 class Arena {
 private:
@@ -128,6 +92,57 @@ public:
         return reinterpret_cast<T*>(m_data + offset);
     }
 };
+
+struct JsonNode {
+    JsonMeta meta;
+
+    union {
+        int64_t integer;
+        double floating;
+
+        struct {
+            uint8_t c[8];
+        } chars;
+
+        struct {
+            uint32_t offset;
+            uint32_t size;
+        } container;
+    };
+
+    JsonNode() : meta(JsonType::Null) {}
+    JsonNode(JsonType t) : meta(t) {} // 仅用于 null, true, false
+    JsonNode(JsonType t, int64_t integer) : meta(t), integer(integer) {}
+    JsonNode(JsonType t, double floating) : meta(t), floating(floating) {}
+    JsonNode(JsonType t, std::string_view str) : meta(t) {
+        uint8_t length =
+            str.length() > MAX_INLINE_STRING_SIZE ? MAX_INLINE_STRING_SIZE : str.length();
+        meta.set_aux(length);
+        for (int i = 0; i < length; ++i) {
+            meta.c[i] = str[i];
+        }
+    }
+    JsonNode(JsonType t, uint32_t offset, uint32_t size) : meta(t), container(offset, size) {}
+
+    std::string_view as_string(const Arena& arena) const {
+        if (meta.type() == JsonType::String) {
+            const char* raw = static_cast<const char*>(arena.get_ptr(container.offset));
+            std::string_view sv(raw, container.size);
+            return sv;
+        }
+        if (meta.type() == JsonType::Chars) {
+            const char* raw = reinterpret_cast<const char*>(meta.c);
+            std::string_view sv(raw, meta.aux());
+            return sv;
+        }
+        throw std::runtime_error("type is wrong, not string");
+    }
+};
+
+static_assert(sizeof(JsonMeta) == 8);
+static_assert(sizeof(JsonNode) == 16);
+static_assert(alignof(JsonNode) >= alignof(double));
+static_assert(static_cast<uint8_t>(JsonType::Max) <= 0x0F);
 
 struct ObjectEntry {
     uint32_t key_offset;

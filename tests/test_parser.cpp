@@ -173,8 +173,8 @@ int main() {
     {
         Parser parser("-2147483648");
         auto json = parser.get();
-        // assert(json.is<int>());
-        // assert(json.get<int>() == -2147483648);  // TODO
+        assert(json.is<int>());
+        assert(json.get<int>() == -2147483648);
     }
 
     // Number int hexadecimal

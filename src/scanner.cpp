@@ -3,6 +3,10 @@
 #include "sjson/bjson_inner.hpp"
 #include "sjson/exception.hpp"
 #include <cassert>
+#include <charconv>
+#include <cstdint>
+#include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -99,10 +103,9 @@ void JsonScanner::scan_object(ParseStats& stats) {
             if (length > 0) throw gen_exp("Trailing comma");
             break;
         }
-        if (peek() != '"') throw gen_exp("object key must be string"); // TODO 自行检测？
-        // TODO 短字符串没有优化
-        scan_string(
-            stats, false); // 未检查重复，在合法情况下，没影响；不合法下，会在解析时抛出异常，没问题
+        if (peek() != '"') throw gen_exp("object key must be string");
+        // 未检查重复，在合法情况下，没影响；不合法下，会在解析时抛出异常，没问题
+        scan_string(stats, false);
         skip_whitespace();
         if (!consume_if(':')) throw gen_exp("object key must followed by a colon");
         skip_whitespace();
@@ -122,6 +125,52 @@ void JsonScanner::scan_object(ParseStats& stats) {
 }
 
 } // namespace bjson
+
+// 保证当前 m_pos 指向数字第一个字符，不含正负号
+optional<int64_t> ScannerBase::parse_int(size_t end_pos) {
+    int base = 10;
+    if (end_pos - m_pos > 1 && peek_unchecked() == '0') {
+        char c = peek(1);
+        switch (c) {
+        case 'x':
+        case 'X':
+            base = 16;
+            break;
+        case 'b':
+        case 'B':
+            base = 2;
+            break;
+        case 'o':
+        case 'O':
+            base = 8;
+            break;
+        default:
+            if (isdigit(c))
+                throw gen_exp(format("Leading zero is illegal: {}", m_input.substr(m_pos, 2)));
+            return optional<int64_t>(); // 交给 double 尝试解析
+        }
+        consume(2);
+        if (m_pos == end_pos)
+            throw gen_exp(format("Illegal number: {}", m_input.substr(m_pos - 2, 2)));
+    }
+    int64_t v;
+    auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v, base);
+    if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
+        jump(end_pos);
+        return optional<int64_t>(v);
+    }
+    return optional<int64_t>(); // 交给 double 尝试解析
+}
+
+double ScannerBase::parse_double(size_t end_pos) {
+    double v;
+    auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v);
+    if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
+        jump(end_pos);
+        return v;
+    }
+    throw gen_exp(format("Failed to parse number: {}", m_input.substr(m_pos, end_pos - m_pos)));
+}
 
 unsigned char ScannerBase::peek() const {
     if (m_pos >= m_input.size()) throw gen_exp("Invalid json format");

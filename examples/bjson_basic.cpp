@@ -22,8 +22,10 @@ int main(int argc, char** argv) {
     for (auto ele : rtv["scores"]) {
         cout << ele.as_integer() << ", ";
     }
+    cout << endl;
     for (auto key : rtv.keys()) {
         cout << key << ", ";
     }
+    cout << endl;
     return 0;
 }

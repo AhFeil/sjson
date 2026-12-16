@@ -15,7 +15,7 @@ private:
     void serialize(const Json&);
     void put_null();
     void put_bool(bool);
-    void put_int(int);
+    void put_int(int64_t);
     void put_double(double);
     void put_string(const std::string&);
     void put_array(const Json::array_t&);

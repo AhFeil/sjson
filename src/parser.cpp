@@ -1,13 +1,17 @@
 #include "parser.hpp"
 #include "helper.hpp"
+#include "sjson/bjson_inner.hpp"
 #include "unicode.hpp"
+#include <algorithm>
 #include <cassert>
 #include <cctype>
-#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <optional>
+#include <set>
+#include <string_view>
 
 using namespace std;
 using namespace unicode;
@@ -85,52 +89,6 @@ Json Parser::parse_number() {
     }
     jump(pos);
     return Json(sign * parse_double(end_pos));
-}
-
-// 保证当前 m_pos 指向数字第一个字符，不含正负号
-optional<int> Parser::parse_int(size_t end_pos) {
-    int base = 10;
-    if (end_pos - m_pos > 1 && peek_unchecked() == '0') {
-        char c = peek(1);
-        switch (c) {
-        case 'x':
-        case 'X':
-            base = 16;
-            break;
-        case 'b':
-        case 'B':
-            base = 2;
-            break;
-        case 'o':
-        case 'O':
-            base = 8;
-            break;
-        default:
-            if (isdigit(c))
-                throw gen_exp(format("Leading zero is illegal: {}", m_input.substr(m_pos, 2)));
-            return optional<int>(); // 交给 double 尝试解析
-        }
-        consume(2);
-        if (m_pos == end_pos)
-            throw gen_exp(format("Illegal number: {}", m_input.substr(m_pos - 2, 2)));
-    }
-    int v;
-    auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v, base);
-    if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
-        jump(end_pos);
-        return optional<int>(v);
-    }
-    return optional<int>(); // 交给 double 尝试解析
-}
-
-double Parser::parse_double(size_t end_pos) {
-    double v;
-    auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v);
-    if (result.ec == std::errc{} && result.ptr == m_input.data() + end_pos) {
-        jump(end_pos);
-        return v;
-    }
-    throw gen_exp(format("Failed to parse number: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_string() {
@@ -274,3 +232,268 @@ void Parser::consume_utf8_char(string& str) {
 }
 
 } // namespace sjson
+
+namespace bjson {
+
+// cur_node_offset 表示这次构建的节点的在 arena 的索引
+void Parser::construct_value(uint32_t cur_node_offset) {
+    skip_whitespace();
+    switch (peek()) {
+    case '{':
+        parse_object(cur_node_offset);
+        break;
+    case '[':
+        parse_array(cur_node_offset);
+        break;
+    case '"':
+        parse_string(cur_node_offset, false);
+        break;
+    case 't':
+    case 'f':
+        parse_bool(cur_node_offset);
+        break;
+    case 'n':
+        parse_null(cur_node_offset);
+        break;
+    default:
+        parse_number(cur_node_offset);
+    }
+}
+
+void Parser::parse_null(uint32_t cur_node_offset) {
+    auto end_pos = get_single_end();
+    if (end_pos - m_pos == 4 && consume_if(4, "null")) {
+        new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Null);
+        return;
+    }
+    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+}
+
+void Parser::parse_bool(uint32_t cur_node_offset) {
+    auto end_pos = get_single_end();
+    if (end_pos - m_pos == 4 && consume_if(4, "true")) {
+        new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::True);
+        return;
+    }
+    if (end_pos - m_pos == 5 && consume_if(5, "false")) {
+        new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::False);
+        return;
+    }
+    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+}
+
+void Parser::parse_number(uint32_t cur_node_offset) {
+    auto end_pos = 0;
+    char c = peek_unchecked();
+    if (std::isdigit(c) || c == '+' || c == '-' || c == '.') {
+        end_pos = get_single_end();
+    } else {
+        throw gen_exp(format("Unknow content since: {}", c));
+    }
+
+    int sign = consume_pm_sign();
+    auto pos = m_pos;
+    auto res = parse_int(end_pos);
+    if (res.has_value()) {
+        new (m_arena.get_ptr(cur_node_offset))
+            JsonNode(JsonType::Integer, static_cast<int64_t>(sign * res.value()));
+        return;
+    }
+    jump(pos);
+    new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Float, sign * parse_double(end_pos));
+}
+
+void Parser::parse_string(uint32_t cur_node_offset, bool ignore_short_str) {
+    assert(peek_unchecked() == '"');
+    consume();
+    StrProxy str(m_layout.str_range(m_arena));
+    while (true) {
+        const unsigned char c = consume();
+        if (c == '\\') {
+            consume_escape_char(str);
+            continue;
+        } else if (c == '"') {
+            break;
+        } else if (c >= 0x80) {
+            consume_utf8_char(str);
+            continue;
+        } else if (c >= 0x00 && c <= 0x1F) {
+            // -1 是因为上方先消费，位置偏右
+            throw sjson::SJsonParseError("Invalid control charactor", m_row, m_column - 1);
+        }
+        str.push_back(c);
+    }
+    auto strlen = str.length();
+    if (!ignore_short_str && strlen <= MAX_INLINE_STRING_SIZE) {
+        new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Chars, str.sv());
+    } else {
+        auto str_offset = m_layout.inc_str(strlen);
+        new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::String, str_offset, strlen);
+        m_stats.string_bytes -= strlen;
+    }
+}
+
+void Parser::parse_array(uint32_t cur_node_offset) {
+    assert(peek_unchecked() == '[');
+    consume();
+    CounterGuard cg{m_level};
+    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+
+    const auto& c = m_stats.get_container_info();
+    assert(c.type == JsonType::Array); // 需要注意，如果解析器按键排序，有可能不一样
+    uint32_t number = c.element_count;
+
+    // 和字符串一样，一次性全部分配
+    auto [start, end] = m_layout.reserve_arr_ele_range(number);
+    new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Array, start, number);
+
+    while (true) {
+        skip_whitespace();
+        if (consume_if(']')) {
+            if (number < c.element_count) throw gen_exp("Trailing comma");
+            break;
+        }
+        construct_value(start);
+        start += sizeof(JsonNode);
+        --number; // TODO 还是 ++ 更好，下面只需要一步
+        m_stats.array_elements -= 1;
+        skip_whitespace();
+        if (!consume_if(',')) {
+            if (consume_if(']')) {
+                break;
+            } else {
+                throw gen_exp("Unclosed array");
+            }
+        }
+    }
+    assert(0 == number);
+}
+
+void sort_obj_entries(uint32_t obj_offset, Arena& arena) {
+    const auto& obj = *(arena.get<JsonNode>(obj_offset));
+    ObjectEntry* ptr = arena.get<ObjectEntry>(obj.container.offset);
+    sort(ptr, ptr + obj.container.size, [&arena](const ObjectEntry& a, const ObjectEntry& b) {
+        return a.get_key(arena) < b.get_key(arena);
+    });
+    // for (int i = 0; i < obj.container.size; ++i) {
+    //     const auto& entry = ptr[i];
+    //     cout << entry.get_key(arena) << ", ";
+    // }
+    // cout << endl;
+}
+
+void Parser::parse_object(uint32_t cur_node_offset) {
+    assert(peek_unchecked() == '{');
+    consume();
+    CounterGuard cg{m_level};
+    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+
+    const auto& c = m_stats.get_container_info();
+    assert(c.type == JsonType::Object);
+    uint32_t number = c.element_count;
+
+    auto [start, end] = m_layout.reserve_obj_entry_range(number);
+    new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Object, start, number);
+
+    set<string_view> keys; // TODO 效率可能比较低
+    while (true) {
+        skip_whitespace();
+        if (consume_if('}')) {
+            if (number < c.element_count) throw gen_exp("Trailing comma");
+            break;
+        }
+        if (peek() != '"') throw gen_exp("object key must be string");
+        parse_string(start, true); // TODO 考虑返回 JsonNode
+        const auto* tmp_node = m_arena.get<JsonNode>(start);
+        auto key = tmp_node->as_string(m_arena);
+        if (keys.contains(key)) throw gen_exp(format("duplicate object key {}", key));
+        keys.insert(key);
+
+        // 由于 parse_string 会在 start 构造 node，实际上只需要 offset 和 size
+        const auto offset = tmp_node->container.offset;
+        const auto size = tmp_node->container.size;
+        new (m_arena.get_ptr(start)) uint32_t(offset);
+        new (m_arena.get_ptr(start + sizeof(uint32_t))) uint32_t(size);
+
+        skip_whitespace();
+        if (!consume_if(':')) throw gen_exp("object key must followed by a colon");
+        skip_whitespace();
+        construct_value(start + offsetof(ObjectEntry, value));
+        start += sizeof(ObjectEntry);
+        --number;
+        m_stats.object_entries -= 1;
+        skip_whitespace();
+        if (!consume_if(',')) {
+            if (consume_if('}')) {
+                break;
+            } else {
+                throw gen_exp("Unclosed object");
+            }
+        }
+    }
+    assert(0 == number);
+    sort_obj_entries(cur_node_offset, m_arena);
+}
+
+int Parser::consume_pm_sign() {
+    int sign = 1;
+    char c = peek_unchecked();
+    if (c == '+') {
+        consume();
+    } else if (c == '-') {
+        consume();
+        sign = -1;
+    }
+    c = peek();
+    if (c == '+' || c == '-') throw gen_exp("plus-minus sign is more than one");
+    return sign;
+}
+
+void Parser::consume_escape_char(StrProxy& str) {
+    const auto c = consume();
+    switch (c) {
+    case '"':
+        str.push_back('"');
+        break;
+    case '\\':
+        str.push_back('\\');
+        break;
+    case '/':
+        str.push_back('/');
+        break;
+    case 'b':
+        str.push_back('\b');
+        break;
+    case 'f':
+        str.push_back('\f');
+        break;
+    case 'n':
+        str.push_back('\n');
+        break;
+    case 'r':
+        str.push_back('\r');
+        break;
+    case 't':
+        str.push_back('\t');
+        break;
+    case 'u': {
+        auto [codepoint, offset] = parse_unicode_escape(m_input, m_pos - 2);
+        consume(offset - 2);
+        encode_utf8(codepoint, str);
+        break;
+    }
+    default:
+        throw sjson::SJsonParseError(format("Invalid escape sequence {}", c), m_row, m_column - 1);
+    }
+}
+
+void Parser::consume_utf8_char(StrProxy& str) {
+    std::size_t pos = m_pos - 1;
+    auto length = measure_utf8(m_input, pos);
+    consume(length - 1);
+    for (int i = 0; i < length; i++) {
+        str.push_back(m_input[pos + i]);
+    }
+}
+
+} // namespace bjson

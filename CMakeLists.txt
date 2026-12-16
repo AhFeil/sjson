@@ -15,6 +15,7 @@ add_library(
     sjson
     src/json.cpp
     src/scanner.cpp
+    src/arena.cpp  # TODO 以后需要去掉
     src/parser.cpp
     src/serializer.cpp
     src/unicode.cpp

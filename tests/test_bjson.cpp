@@ -351,7 +351,7 @@ int main() {
 
     // 遍历空对象与非对象 keys
     {
-        auto doc = JsonDocument::parse(R"({"empty": {}, "arr": [1]})");
+        auto doc = JsonDocument::parse(R"({"empty": {}, "not_empty_arr": [1]})");
         auto root = doc.rtv();
 
         auto empty = root["empty"];
