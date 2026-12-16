@@ -2,7 +2,9 @@
 #define BJSON_INNER_H
 
 #include <cstdint>
+#include <cstdlib>
 #include <string>
+#include <utility>
 
 namespace bjson {
 
@@ -93,20 +95,16 @@ public:
 
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;
-    // TODO default 生成的会自动初始化吗
-    // Arena(Arena&&) = default;
-    // Arena& operator=(Arena&&) = default;
 
-    Arena(Arena&& other) noexcept : m_data(other.m_data), m_size(other.m_size) {
-        m_data = nullptr;
-        m_size = 0;
-    }
+    // 如果希望减少手动资源管理，可以考虑让 std::unique_ptr<std::byte[]> 管理内存
+    // 这样移动构造和移动赋值就可以直接 = default，不需要自己实现资源转移。
+    Arena(Arena&& other) noexcept
+        : m_data(std::exchange(other.m_data, nullptr)), m_size(std::exchange(other.m_size, 0)) {}
     Arena& operator=(Arena&& other) noexcept {
         if (this == &other) return *this;
-        m_data = other.m_data;
-        m_size = other.m_size;
-        other.m_data = nullptr;
-        other.m_size = 0;
+        free(m_data);
+        m_data = std::exchange(other.m_data, nullptr);
+        m_size = std::exchange(other.m_size, 0);
         return *this;
     }
 

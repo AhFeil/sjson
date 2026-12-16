@@ -5,8 +5,6 @@ namespace bjson {
 
 Arena::~Arena() {
     free(m_data);
-    m_data = nullptr;
-    m_size = 0;
 }
 
 bool Arena::allocate(size_t size) {

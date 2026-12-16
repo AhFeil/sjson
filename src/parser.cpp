@@ -9,14 +9,6 @@
 #include <format>
 #include <optional>
 
-constexpr char json_whitespace_chars[4] = {' ', '\t', '\n', '\r'};
-constexpr bool is_json_whitespace(char c) noexcept {
-    for (char w : json_whitespace_chars) {
-        if (c == w) return true;
-    }
-    return false;
-}
-
 using namespace std;
 using namespace unicode;
 
@@ -220,74 +212,6 @@ Json Parser::parse_object() {
     return obj;
 }
 
-void Parser::skip_whitespace() {
-    while (m_pos < m_input.size() && is_json_whitespace(m_input[m_pos])) {
-        if (m_input[m_pos] == '\n') {
-            ++m_row;
-            m_column = 1;
-        } else {
-            ++m_column;
-        }
-        ++m_pos;
-    }
-}
-
-unsigned char Parser::peek() const {
-    if (m_pos >= m_input.size()) throw gen_exp("Invalid json format");
-    return m_input[m_pos];
-}
-
-// 需调用方保证不会越界
-unsigned char Parser::peek(std::size_t offset) const {
-    assert(m_pos + offset < m_input.size());
-    return m_input[m_pos + offset];
-}
-
-// 需调用方保证不会越界
-unsigned char Parser::peek_unchecked() const {
-    assert(m_pos < m_input.size());
-    return m_input[m_pos];
-}
-
-unsigned char Parser::consume() {
-    if (m_pos >= m_input.size()) throw gen_exp("Go to end.");
-    ++m_column;
-    return m_input[m_pos++];
-}
-
-// 需调用方保证不会越界
-void Parser::consume(std::size_t offset) {
-    assert(m_pos + offset <= m_input.size());
-    m_column += offset;
-    m_pos += offset;
-}
-
-bool Parser::consume_if(unsigned char expected) {
-    if (expected == consume()) return true;
-    --m_column;
-    --m_pos;
-    return false;
-}
-
-// 需调用方保证不会越界
-bool Parser::consume_if(size_t len, const string& str) {
-    assert(m_pos + len <= m_input.size());
-    if (m_input.compare(m_pos, len, str) == 0) {
-        m_column += len;
-        m_pos += len;
-        return true;
-    }
-    return false;
-}
-
-// 需调用方保证不会越界
-void Parser::jump(std::size_t t_pos) {
-    assert(t_pos >= 0 && t_pos <= m_input.size());
-    int offset = t_pos - m_pos;
-    m_column += offset;
-    m_pos = t_pos;
-}
-
 int Parser::consume_pm_sign() {
     int sign = 1;
     char c = peek_unchecked();
@@ -342,22 +266,11 @@ void Parser::consume_escape_char(string& str) {
 
 void Parser::consume_utf8_char(string& str) {
     std::size_t pos = m_pos - 1;
-    auto length = measure_utf8(m_input, pos); // TODO 异常没有携带行号列号
+    auto length = measure_utf8(m_input, pos);
     consume(length - 1);
     for (int i = 0; i < length; i++) {
         str.push_back(m_input[pos + i]);
     }
-}
-
-// 获得数字、null、bool 结尾的下一个或文件结尾
-// 确保不超出范围，使用者不可增加其值
-std::size_t Parser::get_single_end() const {
-    std::size_t pos = m_pos;
-    while (pos < m_input.size() && m_input[pos] != ',' && m_input[pos] != '}' &&
-           m_input[pos] != ']' && !is_json_whitespace(m_input[pos])) {
-        ++pos;
-    }
-    return pos;
 }
 
 } // namespace sjson

@@ -14,6 +14,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_library(
     sjson
     src/json.cpp
+    src/scanner.cpp
     src/parser.cpp
     src/serializer.cpp
     src/unicode.cpp
@@ -47,6 +48,7 @@ add_library(
     src/bjson.cpp
     src/retriever.cpp
     src/arena.cpp
+    src/scanner.cpp
     src/json.cpp
     src/parser.cpp
     src/serializer.cpp
