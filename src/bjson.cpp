@@ -4,7 +4,6 @@
 #include "sjson/bjson_inner.hpp"
 #include "sjson/json.hpp"
 #include <cassert>
-#include <iostream>
 #include <string>
 
 using namespace std;
@@ -21,7 +20,6 @@ JsonDocument JsonDocument::parse(std::string_view input) {
     }
     Parser parser(input, jd.m_arena, layout, stats);
     parser.construct();
-    cout << stats << endl;
     assert(stats.check_consumed());
     jd.m_root = layout.root;
     return jd;

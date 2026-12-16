@@ -2,6 +2,7 @@
 #include "helper.hpp"
 #include "sjson/bjson_inner.hpp"
 #include "sjson/exception.hpp"
+#include "unicode.hpp"
 #include <cassert>
 #include <charconv>
 #include <cstdint>
@@ -33,7 +34,7 @@ void JsonScanner::scan_value(ParseStats& stats) {
 
 // UTF-8 编码的大于 0x80 不检测有效性，有多长就记多长
 // 理想情况只检查会改变长度的，也就只有转义符
-void JsonScanner::scan_string(ParseStats& stats, bool ignore_short_str) {
+void JsonScanner::scan_string(ParseStats& stats, bool inline_short_str) {
     assert(peek_unchecked() == '"');
     consume();
     unsigned length = 0;
@@ -42,8 +43,9 @@ void JsonScanner::scan_string(ParseStats& stats, bool ignore_short_str) {
         ++length;
         if (c == '\\') {
             if (consume() == 'u') {
-                ++length; // 暂定，一个 \u 需要两个字节
-                consume(4);
+                auto [codepoint, offset] = unicode::parse_unicode_escape(m_input, m_pos - 2);
+                consume(offset - 2);
+                length += unicode::utf8_size(codepoint) - 1;
             } // 如果非法的，吃掉结尾引号导致统计错误，由 parser 引发异常
         } else if (c == '"') {
             --length;
@@ -52,7 +54,7 @@ void JsonScanner::scan_string(ParseStats& stats, bool ignore_short_str) {
             throw sjson::SJsonParseError("Invalid control charactor", m_row, m_column - 1);
         }
     }
-    if (ignore_short_str && length <= MAX_INLINE_STRING_SIZE) return;
+    if (inline_short_str && length <= MAX_INLINE_STRING_SIZE) return;
     stats.string_bytes += length;
 }
 

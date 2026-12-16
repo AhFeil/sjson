@@ -11,7 +11,7 @@ namespace sjson {
 
 class Parser : public ScannerBase {
 public:
-    static const unsigned MAX_RECURSION_LEVEL = 100;
+    static const unsigned MAX_RECURSION_LEVEL = 1000;
 
 private:
     Json parse_value();

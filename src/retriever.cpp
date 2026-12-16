@@ -133,4 +133,14 @@ ObjEntry Retriever::keys() const {
     }
 }
 
+ObjMembers Retriever::members() const {
+    const auto t = m_node.meta.type();
+    if (t == JsonType::Object) {
+        auto* entry_ptr = m_arena.get<ObjectEntry>(m_node.container.offset);
+        return ObjMembers(entry_ptr, m_node.container.size, m_arena);
+    } else {
+        throw runtime_error("not support");
+    }
+}
+
 } // namespace bjson

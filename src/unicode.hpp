@@ -38,10 +38,17 @@ void encode_utf8(char32_t codepoint, T& output) {
     }
 }
 
-// 返回当前位置开始的 JSON Unicode Escape 解析后的 Unicode 索引，如果非法就抛出异常
+constexpr size_t utf8_size(char32_t cp) {
+    if (cp <= 0x7F) return 1;
+    if (cp <= 0x7FF) return 2;
+    if (cp <= 0xFFFF) return 3;
+    return 4;
+}
+
+// 返回当前位置开始的 JSON Unicode Escape (UTF-16) 解析后的 Unicode 索引，如果非法就抛出异常
 std::pair<char32_t, unsigned> parse_unicode_escape(const std::string_view& input, size_t pos);
 
-// 将 Unicode 索引转义为 JSON Unicode Escape，如果索引超出范围就抛出异常
+// 将 Unicode 索引转义为 JSON Unicode Escape (UTF-16)，如果索引超出范围就抛出异常
 void escape_unicode(char32_t codepoint, std::string& output);
 
 } // namespace unicode

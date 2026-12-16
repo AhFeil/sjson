@@ -62,6 +62,7 @@ public:
 };
 
 class ConstRtvIterator;
+class ObjMembers;
 
 class Retriever {
 private:
@@ -77,6 +78,7 @@ private:
 
     friend class JsonDocument;
     friend class ConstRtvIterator;
+    friend class ObjMemberIterator;
 
 public:
     bool is_null() const noexcept;
@@ -101,6 +103,7 @@ public:
     ConstRtvIterator end() const;
 
     ObjEntry keys() const;
+    ObjMembers members() const;
 };
 
 class ConstRtvIterator {
@@ -131,6 +134,56 @@ public:
 
     bool operator!=(const ConstRtvIterator& other) const {
         return m_ptr != other.m_ptr;
+    }
+};
+
+class ObjMemberIterator {
+public:
+    using iterator_category = std::forward_iterator_tag;
+    using pointer = const ObjectEntry*;
+    using value_type = std::pair<std::string_view, Retriever>;
+
+private:
+    pointer m_ptr;
+    const Arena& m_arena;
+
+public:
+    explicit ObjMemberIterator(pointer ptr, const Arena& arena) : m_ptr(ptr), m_arena(arena) {}
+
+    value_type operator*() const {
+        return {m_ptr->get_key(m_arena), Retriever(m_ptr->value, m_arena)};
+    }
+
+    ObjMemberIterator& operator++() {
+        ++m_ptr;
+        return *this;
+    }
+
+    bool operator==(const ObjMemberIterator& other) const {
+        return m_ptr == other.m_ptr;
+    }
+
+    bool operator!=(const ObjMemberIterator& other) const {
+        return m_ptr != other.m_ptr;
+    }
+};
+
+class ObjMembers {
+private:
+    const ObjectEntry* m_entry;
+    uint32_t m_size;
+    const Arena& m_arena;
+
+public:
+    ObjMembers(const ObjectEntry* entry, uint32_t size, const Arena& arena)
+        : m_entry(entry), m_size(size), m_arena(arena) {}
+
+    ObjMemberIterator begin() const {
+        return ObjMemberIterator(m_entry, m_arena);
+    }
+
+    ObjMemberIterator end() const {
+        return ObjMemberIterator(m_entry + m_size, m_arena);
     }
 };
 

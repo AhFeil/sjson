@@ -1,0 +1,44 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 543e3ac..8c2fcc3 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -129,6 +129,22 @@ if(MSVC AND ("${CMAKE_SIZEOF_VOID_P}" EQUAL "8"))
+ endif()
+ 
+ 
++# ------------------------------------------------------------------------------
++# sjson / bjson (local project)
++
++set(SJSON_BUILD_SJSON ON CACHE INTERNAL "")
++set(SJSON_BUILD_BJSON ON CACHE INTERNAL "")
++set(SJSON_BUILD_EXAMPLES OFF CACHE INTERNAL "")
++set(SJSON_BUILD_TESTS OFF CACHE INTERNAL "")
++add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/sjson")
++if(TARGET sjson)
++    target_link_libraries(run_benchmark sjson::sjson)
++endif()
++if(TARGET bjson)
++    target_link_libraries(run_benchmark sjson::bjson)
++endif()
++
++
+ # ------------------------------------------------------------------------------
+ # copy test data, config project
+ file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/data DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+diff --git a/src/benchmark.c b/src/benchmark.c
+index b73d9fc..4416e37 100755
+--- a/src/benchmark.c
++++ b/src/benchmark.c
+@@ -46,6 +46,12 @@ static void func_register_all(void) {
+     register_reader(yyjson);      // validate_encoding, full_precision_fp
+     register_writer(yyjson);      // immutable writer
+     register_stats(yyjson);       // stats recursive
++
++    register_reader(sjson);
++    register_writer(sjson);
++    register_reader(bjson);
++    register_stats(sjson);
++    register_stats(bjson);
+     
+ #if BENCHMARK_HAS_SIMDJSON
+     register_reader(simdjson);

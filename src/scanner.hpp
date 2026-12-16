@@ -67,6 +67,8 @@ public:
 
 namespace bjson {
 
+// 没必要进行越界检测，因为解析时会校验 stats，只要 stats 符合预期，就不会出错
+// 只要 scan 和 parser 逻辑一致，也不会出错
 struct MemoryLayout {
     std::uint32_t root;
     std::uint32_t array_start;
@@ -174,10 +176,10 @@ struct ParseStats {
         os << "array_elements: " << stats.array_elements << std::endl
            << "object_entries: " << stats.object_entries << std::endl
            << "string_bytes: " << stats.string_bytes << std::endl;
-        for (const auto& c : stats.containers) {
-            os << static_cast<int>(c.type) << ", ";
-        }
-        os << std::endl;
+        // for (const auto& c : stats.containers) {
+        //     os << static_cast<int>(c.type) << ", ";
+        // }
+        // os << std::endl;
         return os;
     }
 };
@@ -185,7 +187,7 @@ struct ParseStats {
 // 只检查结构是否合法，具体的值由 parser 校验
 class JsonScanner : public ScannerBase {
 public:
-    static const unsigned MAX_RECURSION_LEVEL = 100;
+    static const unsigned MAX_RECURSION_LEVEL = 1000;
 
 private:
     void scan_value(ParseStats&);

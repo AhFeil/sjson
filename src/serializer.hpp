@@ -12,6 +12,7 @@ private:
     std::string m_out;
     unsigned m_level;
 
+    size_t collect(const Json&);
     void serialize(const Json&);
     void put_null();
     void put_bool(bool);
@@ -30,9 +31,11 @@ public:
 
     std::string get(const Json& json) {
         if (m_out.empty()) {
+            // m_out.reserve(collect(json));
             serialize(json);
         }
-        return m_out;
+        m_level = 0;
+        return std::move(m_out);
     }
 };
 

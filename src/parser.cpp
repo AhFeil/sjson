@@ -246,7 +246,7 @@ void Parser::construct_value(uint32_t cur_node_offset) {
         parse_array(cur_node_offset);
         break;
     case '"':
-        parse_string(cur_node_offset, false);
+        parse_string(cur_node_offset, true);
         break;
     case 't':
     case 'f':
@@ -303,7 +303,7 @@ void Parser::parse_number(uint32_t cur_node_offset) {
     new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Float, sign * parse_double(end_pos));
 }
 
-void Parser::parse_string(uint32_t cur_node_offset, bool ignore_short_str) {
+void Parser::parse_string(uint32_t cur_node_offset, bool inline_short_str) {
     assert(peek_unchecked() == '"');
     consume();
     StrProxy str(m_layout.str_range(m_arena));
@@ -324,7 +324,7 @@ void Parser::parse_string(uint32_t cur_node_offset, bool ignore_short_str) {
         str.push_back(c);
     }
     auto strlen = str.length();
-    if (!ignore_short_str && strlen <= MAX_INLINE_STRING_SIZE) {
+    if (inline_short_str && strlen <= MAX_INLINE_STRING_SIZE) {
         new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Chars, str.sv());
     } else {
         auto str_offset = m_layout.inc_str(strlen);
@@ -403,7 +403,7 @@ void Parser::parse_object(uint32_t cur_node_offset) {
             break;
         }
         if (peek() != '"') throw gen_exp("object key must be string");
-        parse_string(start, true); // TODO 考虑返回 JsonNode
+        parse_string(start, false); // TODO 考虑返回 JsonNode
         const auto* tmp_node = m_arena.get<JsonNode>(start);
         auto key = tmp_node->as_string(m_arena);
         if (keys.contains(key)) throw gen_exp(format("duplicate object key {}", key));

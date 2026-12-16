@@ -1,4 +1,5 @@
 #include "serializer.hpp"
+#include "scanner.hpp"
 #include "sjson/exception.hpp"
 #include "unicode.hpp"
 #include <charconv>
@@ -12,6 +13,39 @@ using namespace std;
 using namespace unicode;
 
 namespace sjson {
+
+// 没统计pretty的空格，反倒更慢了
+size_t Serializer::collect(const Json& json) {
+    bjson::ParseStats stats{};
+    if (json.is<string>()) {
+        auto s = json.get<string>().size();
+        stats.string_bytes += s + 2;
+    } else if (json.is<sjson::Json::object_t>()) {
+        auto obj = json.get<sjson::Json::object_t>();
+        if (obj.size() > 0) {
+            stats.object_entries += obj.size();
+            // stats.containers.emplace_back(obj.size(), bjson::JsonType::Object);
+            stats.string_bytes += obj.size() - 1;
+            for (const auto& [key, val] : obj) {
+                stats.string_bytes += key.size();
+                collect(val);
+            }
+        }
+    } else if (json.is<sjson::Json::array_t>()) {
+        auto arr = json.get<sjson::Json::array_t>();
+        if (arr.size() > 0) {
+            stats.array_elements += arr.size();
+            // stats.containers.emplace_back(arr.size(), bjson::JsonType::Array);
+            stats.string_bytes += arr.size() - 1; // 统计逗号
+            for (const auto& ele : arr) {
+                collect(ele);
+            }
+        }
+    } else {
+        stats.string_bytes += 5; // 其他单值都按 5 统计
+    }
+    return stats.string_bytes + (stats.array_elements + stats.object_entries) * 2;
+}
 
 void Serializer::serialize(const Json& json) {
     if (json.is<string>()) {
