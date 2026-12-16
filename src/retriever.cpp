@@ -1,5 +1,6 @@
 #include "sjson/bjson.hpp"
 #include "sjson/bjson_inner.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <string_view>
@@ -29,32 +30,24 @@ int64_t Retriever::as_integer() const {
     throw runtime_error("type is wrong, not integer");
 }
 
-Retriever Retriever::operator[](size_t index) const {
+Retriever Retriever::operator[](uint32_t index) const {
     if (m_node.meta.type() == JsonType::Array && index < m_node.container.size) {
         return this->jump(m_node.container.offset + index * sizeof(JsonNode));
     }
     throw runtime_error("it is not array, so index is invalid");
 }
 
-Retriever Retriever::operator[](const string& key) const {
+Retriever Retriever::operator[](string_view key) const {
     if (m_node.meta.type() == JsonType::Object) {
-        // 将来改成二分查找
-        for (int i = 0; i < m_node.container.size; ++i) {
-            auto entry_offset = m_node.container.offset + i * sizeof(ObjectEntry);
-            const auto& entry = *m_arena.get<ObjectEntry>(entry_offset);
-            const char* raw = static_cast<const char*>(m_arena.get_ptr(entry.key_offset));
-            string_view sv(raw, entry.key_size);
-            if (sv == key) {
-                // TODO 需要一种更好的方式获取，否则每处都要区分两种
-                const auto t = entry.value.meta.type();
-                if (t == JsonType::String || t == JsonType::Object || t == JsonType::Array) {
-                    return this->jump(entry.value.container.offset);
-                } else {
-                    return this->jump(entry_offset + offsetof(ObjectEntry, value));
-                }
-            }
+        const auto* entry_ptr = m_arena.get<ObjectEntry>(m_node.container.offset);
+        const auto* it = lower_bound(entry_ptr, entry_ptr + m_node.container.size, key,
+                                     [this](const ObjectEntry& entry, string_view key) {
+                                         return entry.get_key(m_arena) < key;
+                                     });
+        if (it == entry_ptr + m_node.container.size || it->get_key(m_arena) != key) {
+            throw runtime_error("key is not found");
         }
-        throw runtime_error("key is not found");
+        return Retriever(it->value, m_arena);
     }
     throw runtime_error("it is not object, so key is invalid");
 }

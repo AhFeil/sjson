@@ -1,6 +1,8 @@
 #include "sjson/bjson.hpp"
 #include "sjson/bjson_inner.hpp"
 #include "sjson/json.hpp"
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -143,6 +145,19 @@ void collect(ParseStats& stats, const sjson::Json& json) {
     }
 }
 
+void sort_obj_entries(uint32_t obj_offset, Arena& arena) {
+    const auto& obj = *(arena.get<JsonNode>(obj_offset));
+    ObjectEntry* ptr = arena.get<ObjectEntry>(obj.container.offset);
+    sort(ptr, ptr + obj.container.size, [&arena](const ObjectEntry& a, const ObjectEntry& b) {
+        return a.get_key(arena) < b.get_key(arena);
+    });
+    // for (int i = 0; i < obj.container.size; ++i) {
+    //     const auto& entry = ptr[i];
+    //     cout << entry.get_key(arena) << ", ";
+    // }
+    // cout << endl;
+}
+
 // cur_node_offset 表示这次构建的节点的在 arena 的索引
 void _construct(const ParseStats& stats, MemoryLayout& layout, uint32_t cur_node_offset,
                 const sjson::Json& json, Arena& arena) {
@@ -188,6 +203,7 @@ void _construct(const ParseStats& stats, MemoryLayout& layout, uint32_t cur_node
                 _construct(stats, layout, start + offsetof(ObjectEntry, value), val, arena);
                 start += sizeof(ObjectEntry);
             }
+            sort_obj_entries(cur_node_offset, arena);
         }
     } else if (json.is<sjson::Json::array_t>()) {
         auto arr = json.get<sjson::Json::array_t>();
@@ -210,8 +226,9 @@ uint32_t construct(const sjson::Json& json, Arena& arena) {
     stats.cal_layout();
     auto layout = stats.layout;
     if (!arena.allocate(stats.length)) {
-        throw runtime_error("arena failed to allocate");
+        throw std::bad_alloc();
     }
+    vector<uint32_t> obj_start{};
     _construct(stats, layout, layout.root, json, arena);
     return layout.root;
 }

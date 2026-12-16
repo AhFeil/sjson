@@ -82,20 +82,6 @@ static_assert(sizeof(JsonNode) == 16);
 static_assert(alignof(JsonNode) >= alignof(double));
 static_assert(static_cast<uint8_t>(JsonType::Max) <= 0x0F);
 
-struct ObjectEntry {
-    uint32_t key_offset;
-    uint32_t key_size;
-
-    JsonNode value;
-
-    // bool operator<(const ObjectEntry& other) {
-
-    // }
-};
-
-static_assert(sizeof(ObjectEntry) == 24);
-static_assert(alignof(ObjectEntry) == 8);
-
 class Arena {
 private:
     std::byte* m_data = nullptr;
@@ -107,11 +93,14 @@ public:
 
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;
+    // TODO default 生成的会自动初始化吗
+    // Arena(Arena&&) = default;
+    // Arena& operator=(Arena&&) = default;
 
     Arena(Arena&& other) noexcept : m_data(other.m_data), m_size(other.m_size) {
         m_data = nullptr;
         m_size = 0;
-    } // TODO default 生成的会自动初始化吗
+    }
     Arena& operator=(Arena&& other) noexcept {
         if (this == &other) return *this;
         m_data = other.m_data;
@@ -141,6 +130,21 @@ public:
         return reinterpret_cast<T*>(m_data + offset);
     }
 };
+
+struct ObjectEntry {
+    uint32_t key_offset;
+    uint32_t key_size;
+
+    JsonNode value;
+
+    std::string_view get_key(const Arena& arena) const {
+        const char* raw = static_cast<const char*>(arena.get_ptr(key_offset));
+        return std::string_view(raw, key_size);
+    }
+};
+
+static_assert(sizeof(ObjectEntry) == 24);
+static_assert(alignof(ObjectEntry) == 8);
 
 } // namespace bjson
 
