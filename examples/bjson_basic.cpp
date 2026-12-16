@@ -19,5 +19,11 @@ int main(int argc, char** argv) {
     auto age = rtv["age"].as_integer();
     auto motto = rtv["motto"].as_string();
     cout << name << ": " << age << ", " << motto << endl;
+    for (auto ele : rtv["scores"]) {
+        cout << ele.as_integer() << ", ";
+    }
+    for (auto key : rtv.keys()) {
+        cout << key << ", ";
+    }
     return 0;
 }

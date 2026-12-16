@@ -4,12 +4,64 @@
 
 #include "bjson_inner.hpp"
 #include "json.hpp"
-#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <string_view>
 
 namespace bjson {
+
+class ConstKeyIterator {
+public:
+    using iterator_category = std::forward_iterator_tag;
+    using pointer = const ObjectEntry*;
+    using value_type = std::string_view;
+
+private:
+    pointer m_ptr;
+    const Arena& m_arena;
+
+public:
+    explicit ConstKeyIterator(pointer ptr, const Arena& arena) : m_ptr(ptr), m_arena(arena) {}
+
+    value_type operator*() const {
+        return m_ptr->get_key(m_arena);
+    }
+
+    ConstKeyIterator& operator++() {
+        ++m_ptr;
+        return *this;
+    }
+
+    bool operator==(const ConstKeyIterator& other) const {
+        return m_ptr == other.m_ptr;
+    }
+
+    bool operator!=(const ConstKeyIterator& other) const {
+        return m_ptr != other.m_ptr;
+    }
+};
+
+class ObjEntry {
+private:
+    const ObjectEntry* m_entry;
+    uint32_t m_size;
+    const Arena& m_arena;
+
+public:
+    ObjEntry(const ObjectEntry* entry, uint32_t size, const Arena& arena)
+        : m_entry(entry), m_size(size), m_arena(arena) {}
+
+    ConstKeyIterator begin() const {
+        return ConstKeyIterator(m_entry, m_arena);
+    }
+
+    ConstKeyIterator end() const {
+        return ConstKeyIterator(m_entry + m_size, m_arena);
+    }
+};
+
+class ConstRtvIterator;
 
 class Retriever {
 private:
@@ -24,6 +76,7 @@ private:
     }
 
     friend class JsonDocument;
+    friend class ConstRtvIterator;
 
 public:
     bool is_null() const noexcept;
@@ -43,6 +96,42 @@ public:
 
     Retriever operator[](uint32_t) const;
     Retriever operator[](std::string_view) const;
+
+    ConstRtvIterator begin() const;
+    ConstRtvIterator end() const;
+
+    ObjEntry keys() const;
+};
+
+class ConstRtvIterator {
+public:
+    using iterator_category = std::forward_iterator_tag;
+    using pointer = const JsonNode*;
+    using value_type = Retriever;
+
+private:
+    pointer m_ptr;
+    const Arena& m_arena;
+
+public:
+    explicit ConstRtvIterator(pointer ptr, const Arena& arena) : m_ptr(ptr), m_arena(arena) {}
+
+    value_type operator*() const {
+        return value_type(*m_ptr, m_arena);
+    }
+
+    ConstRtvIterator& operator++() {
+        ++m_ptr;
+        return *this;
+    }
+
+    bool operator==(const ConstRtvIterator& other) const {
+        return m_ptr == other.m_ptr;
+    }
+
+    bool operator!=(const ConstRtvIterator& other) const {
+        return m_ptr != other.m_ptr;
+    }
 };
 
 class JsonDocument {
