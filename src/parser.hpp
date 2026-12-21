@@ -40,7 +40,7 @@ private:
     Value parse_null();
     Value parse_bool();
     Value parse_number();
-    Value parse_string(bool inline_short_str);
+    Value parse_string(uint8_t inline_limit);
     Value parse_array();
     Value parse_object();
 
@@ -98,7 +98,7 @@ P::Value Parser<P>::construct_value() {
     case '[':
         return parse_array();
     case '"':
-        return parse_string(true);
+        return parse_string(bjson::MAX_INLINE_STRING_SIZE);
     case 't':
     case 'f':
         return parse_bool();
@@ -148,10 +148,10 @@ P::Value Parser<P>::parse_number() {
 }
 
 template <typename P>
-P::Value Parser<P>::parse_string(bool inline_short_str) {
+P::Value Parser<P>::parse_string(uint8_t inline_limit) {
     assert(peek_unchecked() == '"');
     consume();
-    auto str = m_policy.make_string(inline_short_str);
+    auto str = m_policy.make_string(inline_limit);
     while (true) {
         const unsigned char c = consume();
         if (c == '\\') {
@@ -169,7 +169,7 @@ P::Value Parser<P>::parse_string(bool inline_short_str) {
         }
         str.push_back(c);
     }
-    return m_policy.finish_string(std::move(str), inline_short_str);
+    return m_policy.finish_string(std::move(str), inline_limit);
 }
 
 template <typename P>
@@ -219,12 +219,11 @@ P::Value Parser<P>::parse_object() {
         }
         if (peek() != '"')
             throw gen_exp(SJsonErrorCode::InvalidObject, "object key must be string");
-        auto key = m_policy.get_string(parse_string(false));
+        auto key = m_policy.get_string(parse_string(bjson::MAX_INLINE_KEY_SIZE));
         if constexpr (P::CHECK_DUPLICATE_KEY) {
             if (m_policy.is_duplicate_key(obj, key))
-                throw gen_exp(SJsonErrorCode::DuplicateKey, "duplicate object key");
-            // throw gen_exp(SJsonErrorCode::DuplicateKey, std::format("duplicate object key {}",
-            // key)); TODO
+                throw gen_exp(SJsonErrorCode::DuplicateKey,
+                              std::format("duplicate object key {}", key));
         }
         m_policy.object_adjust(obj);
 

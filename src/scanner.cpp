@@ -28,7 +28,7 @@ void JsonScanner::scan_value(ParseStats& stats) {
         scan_array(stats);
         break;
     case '"':
-        scan_string(stats, true);
+        scan_string(stats, MAX_INLINE_STRING_SIZE);
         break;
     default:
         auto end_pos = get_single_end();
@@ -38,7 +38,7 @@ void JsonScanner::scan_value(ParseStats& stats) {
 
 // UTF-8 编码的大于 0x80 不检测有效性，有多长就记多长
 // 理想情况只检查会改变长度的，也就只有转义符
-void JsonScanner::scan_string(ParseStats& stats, bool inline_short_str) {
+void JsonScanner::scan_string(ParseStats& stats, uint8_t inline_limit) {
     assert(peek_unchecked() == '"');
     consume();
     unsigned length = 0;
@@ -59,7 +59,7 @@ void JsonScanner::scan_string(ParseStats& stats, bool inline_short_str) {
                                   m_column - 1);
         }
     }
-    if (inline_short_str && length <= MAX_INLINE_STRING_SIZE) return;
+    if (length <= inline_limit) return;
     stats.string_bytes += length;
 }
 
@@ -118,7 +118,7 @@ void JsonScanner::scan_object(ParseStats& stats) {
         if (peek() != '"')
             throw gen_exp(SJsonErrorCode::InvalidObject, "object key must be string");
         const auto key_start = m_pos;
-        scan_string(stats, false);
+        scan_string(stats, MAX_INLINE_KEY_SIZE);
         const std::string_view key(m_input.data() + key_start, m_pos - key_start);
         if (!keys.insert(key).second)
             throw gen_exp(SJsonErrorCode::DuplicateKey, "duplicate object key");

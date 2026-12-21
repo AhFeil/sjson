@@ -192,7 +192,7 @@ public:
 private:
     void scan_value(ParseStats&);
     void scan_single_value();
-    void scan_string(ParseStats&, bool);
+    void scan_string(ParseStats&, uint8_t inline_limit);
     void scan_array(ParseStats&);
     void scan_object(ParseStats&);
 

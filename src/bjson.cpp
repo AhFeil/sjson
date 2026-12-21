@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <format>
 #include <string>
+#include <string_view>
 
 using namespace std;
 
@@ -52,7 +54,7 @@ public:
         return m_index;
     }
 
-    std::string_view sv() {
+    std::string_view sv() const {
         return std::string_view(m_data, m_index);
     }
 };
@@ -60,12 +62,27 @@ public:
 void sort_obj_entries(uint32_t obj_offset, Arena& arena) {
     const auto& obj = *(arena.get<JsonNode>(obj_offset));
     ObjectEntry* ptr = arena.get<ObjectEntry>(obj.container.offset);
-    sort(ptr, ptr + obj.container.size, [&arena](const ObjectEntry& a, const ObjectEntry& b) {
+    const uint32_t n = obj.container.size;
+    auto less = [&arena](const ObjectEntry& a, const ObjectEntry& b) {
         return a.get_key(arena) < b.get_key(arena);
-    });
-    // for (int i = 0; i < obj.container.size; ++i) {  // TODO
-    //     const auto& entry = ptr[i];
-    //     cout << entry.get_key(arena) << ", ";
+    };
+    constexpr uint32_t INSERTION_SORT_THRESHOLD = 16;
+    if (n <= INSERTION_SORT_THRESHOLD) {
+        // 对象字段较少时，插入排序比 std::sort 的递归开销更小
+        for (uint32_t i = 1; i < n; ++i) {
+            ObjectEntry cur = ptr[i];
+            uint32_t j = i;
+            while (j > 0 && less(cur, ptr[j - 1])) {
+                ptr[j] = ptr[j - 1];
+                --j;
+            }
+            ptr[j] = cur;
+        }
+    } else {
+        sort(ptr, ptr + n, less);
+    }
+    // for (const auto& key : Retriever(obj, arena).keys()) {
+    //     cout << key << ", ";
     // }
     // cout << endl;
 }
@@ -107,26 +124,25 @@ struct ArenaPolicy {
     }
 
     // 乐观地直接解码到当前节点的内联字符串区；若溢出则迁移到字符串区
-    String make_string(bool allow_inline) {
+    String make_string(uint8_t inline_limit) {
         auto [spill_data, spill_capacity] = m_layout.str_range(m_arena);
-        if (allow_inline) {
-            // 内联字符串紧跟在 meta.m_value 之后，共可写 MAX_INLINE_STRING_SIZE 字节
+        if (inline_limit > 0) {
+            // 内联字符串紧跟在 meta.m_value 之后，最多可写 inline_limit 字节
             char* data = static_cast<char*>(m_arena.get_ptr(cur_offset)) + offsetof(JsonMeta, c);
-            return StrProxy(data, MAX_INLINE_STRING_SIZE, spill_data, spill_capacity);
+            return StrProxy(data, inline_limit, spill_data, spill_capacity);
         }
         return StrProxy(spill_data, spill_capacity);
     }
 
-    Value finish_string(String&& value, bool inline_short_str) {
+    Value finish_string(String&& value, uint8_t inline_limit) {
         auto strlen = value.length();
-        if (inline_short_str && strlen <= MAX_INLINE_STRING_SIZE) {
+        if (inline_limit > 0 && strlen <= inline_limit) {
             // 长度不超过内联上限说明未发生迁移，字节已直接写入节点内部
-            assert(strlen <= MAX_INLINE_STRING_SIZE);
             auto* node = new (m_arena.get_ptr(cur_offset)) JsonNode(JsonType::Chars);
             node->meta.set_aux(static_cast<uint8_t>(strlen));
             return node;
         }
-        // 溢出迁移或对象 key：数据位于字符串区起始处
+        // 溢出迁移：数据位于字符串区起始处
         auto str_offset = m_layout.inc_str(strlen);
         m_stats.string_bytes -= strlen;
         return new (m_arena.get_ptr(cur_offset)) JsonNode(JsonType::String, str_offset, strlen);
@@ -185,12 +201,16 @@ struct ArenaPolicy {
     }
 
     void object_adjust(Object& obj) {
-        auto* tmp_node = m_arena.get<JsonNode>(obj.cursor);
-        // 由于 parse_string 会在 entry 起始处构造 node，实际上只需要 offset 和 size
-        const auto offset = tmp_node->container.offset;
-        const auto size = tmp_node->container.size;
-        new (m_arena.get_ptr(obj.cursor)) uint32_t(offset);
-        new (m_arena.get_ptr(obj.cursor + sizeof(uint32_t))) uint32_t(size);
+        // 由于 parse_string 会在 entry 起始处构造 node，实际上只需要修改第一个字节
+        auto* entry = m_arena.get<ObjectEntry>(cur_offset);
+        auto* node = m_arena.get<JsonNode>(cur_offset);
+        if (node->meta.type() == JsonType::Chars) {
+            // 内联字符位于临时节点的 meta.c，理论上只有 type 不一样
+            entry->set_short_length(node->meta.aux());
+        } else {
+            assert(node->meta.type() == JsonType::String);
+            entry->set_long_key(node->container.offset, node->container.size);
+        }
         // 让后续 construct_value 把 value 节点写到 entry 的 value 字段
         cur_offset = obj.cursor + offsetof(ObjectEntry, value);
     }
@@ -209,6 +229,17 @@ struct ArenaPolicy {
 };
 
 } // namespace bjson
+
+namespace std {
+
+template <>
+struct formatter<bjson::StrProxy> : formatter<string_view> {
+    auto format(const bjson::StrProxy& str, format_context& ctx) const {
+        return formatter<string_view>::format(str.sv(), ctx);
+    }
+};
+
+} // namespace std
 
 namespace sjson {
 

@@ -30,11 +30,11 @@ struct StandardPolicy {
         return std::move(value);
     }
 
-    String make_string(bool) {
+    String make_string(uint8_t) {
         return String{};
     }
 
-    Value finish_string(String&& value, bool inline_short_str) {
+    Value finish_string(String&& value, uint8_t) {
         return std::move(value);
     }
 
@@ -63,7 +63,7 @@ struct StandardPolicy {
     }
 
     void object_insert(Object& obj, std::pair<String&&, Value&&> obj_entry) {
-        obj.insert(obj_entry); // TODO std::move ?
+        obj.emplace(std::move(obj_entry.first), std::move(obj_entry.second));
     }
 
     void object_adjust(Object& obj) {

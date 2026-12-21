@@ -75,6 +75,7 @@ private:
     friend class JsonDocument; // TODO 使用友元函数
     friend class ConstRtvIterator<Retriever>;
     friend class ObjMemberIterator<Retriever>;
+    friend void sort_obj_entries(uint32_t, Arena&);
 
 public:
     bool is_null() const noexcept;
