@@ -9,6 +9,8 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 using namespace std;
@@ -103,6 +105,9 @@ void JsonScanner::scan_object(ParseStats& stats) {
     stats.containers.emplace_back(0, JsonType::Object);
     auto i = stats.containers.size() - 1;
 
+    // 直接用原始 string_view 检测重复键，避免解码
+    std::unordered_set<std::string_view> keys;
+
     unsigned length = 0;
     while (true) {
         skip_whitespace();
@@ -112,8 +117,11 @@ void JsonScanner::scan_object(ParseStats& stats) {
         }
         if (peek() != '"')
             throw gen_exp(SJsonErrorCode::InvalidObject, "object key must be string");
-        // 未检查重复，在合法情况下，没影响；不合法下，会在解析时抛出异常，没问题
+        const auto key_start = m_pos;
         scan_string(stats, false);
+        const std::string_view key(m_input.data() + key_start, m_pos - key_start);
+        if (!keys.insert(key).second)
+            throw gen_exp(SJsonErrorCode::DuplicateKey, "duplicate object key");
         skip_whitespace();
         if (!consume_if(':'))
             throw gen_exp(SJsonErrorCode::InvalidObject, "object key must followed by a colon");

@@ -28,8 +28,6 @@ if(SJSON_BUILD_SJSON OR SJSON_BUILD_BJSON)
       sjson_common
       src/json.cpp
       src/scanner.cpp
-      src/arena.cpp  # TODO 以后需要去掉
-      src/parser.cpp
       src/serializer.cpp
       src/unicode.cpp
   )
@@ -51,6 +49,7 @@ endif()
 
 if(SJSON_BUILD_BJSON)
   add_library(bjson STATIC
+      src/arena.cpp
       src/bjson.cpp
       src/retriever.cpp
   )

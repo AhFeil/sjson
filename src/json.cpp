@@ -4,6 +4,89 @@
 
 namespace sjson {
 
+struct StandardPolicy {
+    using Value = Json;
+    using Array = Json::array_t;
+    using Object = Json::object_t;
+    using String = std::string;
+
+    Value make_null() {
+        return nullptr;
+    }
+
+    Value make_bool(bool value) {
+        return value;
+    }
+
+    Value make_integer(int64_t value) {
+        return value;
+    }
+
+    Value make_float(double value) {
+        return value;
+    }
+
+    Value make_string(String&& value) {
+        return std::move(value);
+    }
+
+    String make_string(bool) {
+        return String{};
+    }
+
+    Value finish_string(String&& value, bool inline_short_str) {
+        return std::move(value);
+    }
+
+    String get_string(const Value& value) {
+        return value.get<std::string>();
+    }
+
+    Array make_array() {
+        return {};
+    }
+
+    void array_append(Array& arr, Value&& value) {
+        arr.push_back(std::move(value));
+    }
+
+    Value finish_array(Array&& arr) {
+        return std::move(arr);
+    }
+
+    bool is_empty_array(const Array& arr) const {
+        return arr.size() == 0;
+    }
+
+    Object make_object() {
+        return {};
+    }
+
+    void object_insert(Object& obj, std::pair<String&&, Value&&> obj_entry) {
+        obj.insert(obj_entry); // TODO std::move ?
+    }
+
+    void object_adjust(Object& obj) {
+        return;
+    }
+
+    Value finish_object(Object&& obj) {
+        return std::move(obj);
+    }
+
+    static constexpr bool CHECK_DUPLICATE_KEY = true;
+
+    bool is_empty_object(const Object& obj) const {
+        return obj.size() == 0;
+    }
+
+    bool is_duplicate_key(const Object& obj, String& key) const {
+        return obj.contains(key);
+    }
+};
+
+template class Parser<StandardPolicy>;
+
 Json Json::parse(std::string_view input) {
     return Parser<StandardPolicy>(input).get();
 }

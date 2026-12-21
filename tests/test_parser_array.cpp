@@ -1,5 +1,6 @@
 #include "parser.hpp"
 #include "sjson/exception.hpp"
+#include "sjson/json.hpp"
 
 #include <cassert>
 #include <string>
@@ -10,8 +11,7 @@ using namespace sjson;
 // 期望解析 input 时抛出 SJsonParseError
 static bool parse_throws(std::string_view input) {
     try {
-        Parser<StandardPolicy> parser(input);
-        (void)parser.get();
+        (void)Json::parse(input);
     } catch (const SJsonParseError&) {
         return true;
     } catch (...) {
@@ -22,8 +22,7 @@ static bool parse_throws(std::string_view input) {
 
 // 解析 input 并断言顶层是数组，返回数组内容
 static Json::array_t parse_array(std::string_view input) {
-    Parser<StandardPolicy> parser(input);
-    auto json = parser.get();
+    auto json = Json::parse(input);
     assert(json.is<Json::array_t>());
     return json.get<Json::array_t>();
 }
@@ -31,8 +30,7 @@ static Json::array_t parse_array(std::string_view input) {
 int main() {
     // === 空数组 ===
     {
-        Parser<StandardPolicy> parser("[]");
-        auto json = parser.get();
+        auto json = Json::parse("[]");
         assert(json.is<Json::array_t>());
         assert(json.get<Json::array_t>().empty());
     }

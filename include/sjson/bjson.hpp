@@ -72,7 +72,7 @@ private:
         return Retriever(node, m_arena);
     }
 
-    friend class JsonDocument; // TODO
+    friend class JsonDocument; // TODO 使用友元函数
     friend class ConstRtvIterator<Retriever>;
     friend class ObjMemberIterator<Retriever>;
 

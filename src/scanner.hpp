@@ -145,7 +145,7 @@ struct ContainerInfo {
 struct ParseStats {
     unsigned array_elements = 0;
     unsigned object_entries = 0;
-    unsigned string_bytes = MAX_INLINE_STRING_SIZE; // TODO
+    unsigned string_bytes = 0;
 
     std::vector<ContainerInfo> containers;
     mutable unsigned m_index = 0;
@@ -168,8 +168,8 @@ struct ParseStats {
     }
 
     bool check_consumed() {
-        return array_elements == 0 && object_entries == 0 &&
-               string_bytes == MAX_INLINE_STRING_SIZE && m_index == containers.size();
+        return array_elements == 0 && object_entries == 0 && string_bytes == 0 &&
+               m_index == containers.size();
     }
 
     friend std::ostream& operator<<(std::ostream& os, const ParseStats& stats) {

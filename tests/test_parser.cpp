@@ -1,5 +1,5 @@
-#include "parser.hpp"
 #include "sjson/exception.hpp"
+#include "sjson/json.hpp"
 
 #include <cassert>
 #include <string>
@@ -10,8 +10,7 @@ using namespace sjson;
 // 期望解析 input 时抛出 SJsonParseError
 static bool parse_throws(std::string_view input) {
     try {
-        Parser<StandardPolicy> parser(input);
-        (void)parser.get();
+        (void)Json::parse(input);
     } catch (const SJsonParseError&) {
         return true;
     } catch (...) {
@@ -23,8 +22,7 @@ static bool parse_throws(std::string_view input) {
 // 期望解析 input 时抛出 SJsonParseError，且行号、列号与预期一致（均从 1 开始）
 static bool parse_throws_at(std::string_view input, unsigned row, unsigned column) {
     try {
-        Parser<StandardPolicy> parser(input);
-        (void)parser.get();
+        (void)Json::parse(input);
     } catch (const SJsonParseError& e) {
         return e.row == row && e.column == column;
     } catch (...) {
@@ -36,22 +34,19 @@ static bool parse_throws_at(std::string_view input, unsigned row, unsigned colum
 int main() {
     // Null literal
     {
-        Parser<StandardPolicy> parser("null");
-        auto json = parser.get();
+        auto json = Json::parse("null");
         assert(json.is_null());
     }
 
     // Null with surrounding whitespace
     {
-        Parser<StandardPolicy> parser("  \t\n\r null \r\n\t  ");
-        auto json = parser.get();
+        auto json = Json::parse("  \t\n\r null \r\n\t  ");
         assert(json.is_null());
     }
 
     // Boolean true literal
     {
-        Parser<StandardPolicy> parser("true");
-        auto json = parser.get();
+        auto json = Json::parse("true");
         assert(json.is<bool>());
         assert(json.get<bool>());
         assert(json == Json(true));
@@ -59,8 +54,7 @@ int main() {
 
     // Boolean false literal
     {
-        Parser<StandardPolicy> parser("false");
-        auto json = parser.get();
+        auto json = Json::parse("false");
         assert(json.is<bool>());
         assert(!json.get<bool>());
         assert(json == Json(false));
@@ -68,53 +62,46 @@ int main() {
 
     // Boolean with surrounding whitespace
     {
-        Parser<StandardPolicy> parser(" \t\r\n true \n\r\t ");
-        auto json = parser.get();
+        auto json = Json::parse(" \t\r\n true \n\r\t ");
         assert(json.is<bool>());
         assert(json.get<bool>());
     }
 
     {
-        Parser<StandardPolicy> parser("\tfalse\t");
-        auto json = parser.get();
+        auto json = Json::parse("\tfalse\t");
         assert(json.is<bool>());
         assert(!json.get<bool>());
     }
 
     // Number int
     {
-        Parser<StandardPolicy> parser("42");
-        auto json = parser.get();
+        auto json = Json::parse("42");
         assert(json.is<int>());
         assert(json == Json(42));
     }
 
     // Number int with surrounding whitespace
     {
-        Parser<StandardPolicy> parser("  42  ");
-        auto json = parser.get();
+        auto json = Json::parse("  42  ");
         assert(json.is<int>());
         assert(json.get<int>() == 42);
     }
 
     {
-        Parser<StandardPolicy> parser("\t\t42\t\t");
-        auto json = parser.get();
+        auto json = Json::parse("\t\t42\t\t");
         assert(json.is<int>());
         assert(json.get<int>() == 42);
     }
 
     {
-        Parser<StandardPolicy> parser("\n\r\n42\r\n\n");
-        auto json = parser.get();
+        auto json = Json::parse("\n\r\n42\r\n\n");
         assert(json.is<int>());
         assert(json.get<int>() == 42);
     }
 
     // Number int zero
     {
-        Parser<StandardPolicy> parser("0");
-        auto json = parser.get();
+        auto json = Json::parse("0");
         assert(json.is<int>());
         assert(json.get<int>() == 0);
         assert(json == Json(0));
@@ -122,24 +109,21 @@ int main() {
 
     // Number int negative zero
     {
-        Parser<StandardPolicy> parser("-0");
-        auto json = parser.get();
+        auto json = Json::parse("-0");
         assert(json.is<int>());
         assert(json.get<int>() == 0);
     }
 
     // Number int with plus sign
     {
-        Parser<StandardPolicy> parser("+42");
-        auto json = parser.get();
+        auto json = Json::parse("+42");
         assert(json.is<int>());
         assert(json.get<int>() == 42);
     }
 
     // Number int with minus sign
     {
-        Parser<StandardPolicy> parser("-42");
-        auto json = parser.get();
+        auto json = Json::parse("-42");
         assert(json.is<int>());
         assert(json.get<int>() == -42);
         assert(json == Json(-42));
@@ -147,260 +131,225 @@ int main() {
 
     // Number int negative with surrounding whitespace
     {
-        Parser<StandardPolicy> parser(" \t -123 \t ");
-        auto json = parser.get();
+        auto json = Json::parse(" \t -123 \t ");
         assert(json.is<int>());
         assert(json.get<int>() == -123);
     }
 
     // Number int positive with surrounding whitespace
     {
-        Parser<StandardPolicy> parser("\r\n+7\r\n");
-        auto json = parser.get();
+        auto json = Json::parse("\r\n+7\r\n");
         assert(json.is<int>());
         assert(json.get<int>() == 7);
     }
 
     // Number int large positive (INT_MAX)
     {
-        Parser<StandardPolicy> parser("2147483647");
-        auto json = parser.get();
+        auto json = Json::parse("2147483647");
         assert(json.is<int>());
         assert(json.get<int>() == 2147483647);
     }
 
     // Number int large negative (INT_MIN)
     {
-        Parser<StandardPolicy> parser("-2147483648");
-        auto json = parser.get();
+        auto json = Json::parse("-2147483648");
         assert(json.is<int>());
         assert(json.get<int>() == -2147483648);
     }
 
     // Number int hexadecimal
     {
-        Parser<StandardPolicy> parser("0x1A");
-        auto json = parser.get();
+        auto json = Json::parse("0x1A");
         assert(json.is<int>());
         assert(json.get<int>() == 26);
     }
 
     {
-        Parser<StandardPolicy> parser("0XFF");
-        auto json = parser.get();
+        auto json = Json::parse("0XFF");
         assert(json.is<int>());
         assert(json.get<int>() == 255);
     }
 
     {
-        Parser<StandardPolicy> parser("-0x10");
-        auto json = parser.get();
+        auto json = Json::parse("-0x10");
         assert(json.is<int>());
         assert(json.get<int>() == -16);
     }
 
     {
-        Parser<StandardPolicy> parser("+0x10");
-        auto json = parser.get();
+        auto json = Json::parse("+0x10");
         assert(json.is<int>());
         assert(json.get<int>() == 16);
     }
 
     {
-        Parser<StandardPolicy> parser("  0x7fffffff  ");
-        auto json = parser.get();
+        auto json = Json::parse("  0x7fffffff  ");
         assert(json.is<int>());
         assert(json.get<int>() == 2147483647);
     }
 
     // Number int binary
     {
-        Parser<StandardPolicy> parser("0b1010");
-        auto json = parser.get();
+        auto json = Json::parse("0b1010");
         assert(json.is<int>());
         assert(json.get<int>() == 10);
     }
 
     {
-        Parser<StandardPolicy> parser("0B11111111");
-        auto json = parser.get();
+        auto json = Json::parse("0B11111111");
         assert(json.is<int>());
         assert(json.get<int>() == 255);
     }
 
     {
-        Parser<StandardPolicy> parser("-0b11");
-        auto json = parser.get();
+        auto json = Json::parse("-0b11");
         assert(json.is<int>());
         assert(json.get<int>() == -3);
     }
 
     // Number int octal
     {
-        Parser<StandardPolicy> parser("0o17");
-        auto json = parser.get();
+        auto json = Json::parse("0o17");
         assert(json.is<int>());
         assert(json.get<int>() == 15);
     }
 
     {
-        Parser<StandardPolicy> parser("0O777");
-        auto json = parser.get();
+        auto json = Json::parse("0O777");
         assert(json.is<int>());
         assert(json.get<int>() == 511);
     }
 
     {
-        Parser<StandardPolicy> parser("-0o10");
-        auto json = parser.get();
+        auto json = Json::parse("-0o10");
         assert(json.is<int>());
         assert(json.get<int>() == -8);
     }
 
     // Number double
     {
-        Parser<StandardPolicy> parser("42.0");
-        auto json = parser.get();
+        auto json = Json::parse("42.0");
         assert(json.is<double>());
         assert(json.get<double>() == 42.0);
     }
 
     // Number double with surrounding whitespace
     {
-        Parser<StandardPolicy> parser(" \t 3.14 \t ");
-        auto json = parser.get();
+        auto json = Json::parse(" \t 3.14 \t ");
         assert(json.is<double>());
         assert(json.get<double>() == 3.14);
     }
 
     {
-        Parser<StandardPolicy> parser("\r\n42.0\r\n");
-        auto json = parser.get();
+        auto json = Json::parse("\r\n42.0\r\n");
         assert(json.is<double>());
         assert(json.get<double>() == 42.0);
     }
 
     // Number double with signs
     {
-        Parser<StandardPolicy> parser("+1.5");
-        auto json = parser.get();
+        auto json = Json::parse("+1.5");
         assert(json.is<double>());
         assert(json.get<double>() == 1.5);
     }
 
     {
-        Parser<StandardPolicy> parser("-1.5");
-        auto json = parser.get();
+        auto json = Json::parse("-1.5");
         assert(json.is<double>());
         assert(json.get<double>() == -1.5);
     }
 
     {
-        Parser<StandardPolicy> parser("-0.0");
-        auto json = parser.get();
+        auto json = Json::parse("-0.0");
         assert(json.is<double>());
         assert(json.get<double>() == 0.0);
     }
 
     // Number double with leading dot
     {
-        Parser<StandardPolicy> parser(".5");
-        auto json = parser.get();
+        auto json = Json::parse(".5");
         assert(json.is<double>());
         assert(json.get<double>() == 0.5);
     }
 
     {
-        Parser<StandardPolicy> parser("-.25");
-        auto json = parser.get();
+        auto json = Json::parse("-.25");
         assert(json.is<double>());
         assert(json.get<double>() == -0.25);
     }
 
     // Number double with trailing dot
     {
-        Parser<StandardPolicy> parser("5.");
-        auto json = parser.get();
+        auto json = Json::parse("5.");
         assert(json.is<double>());
         assert(json.get<double>() == 5.0);
     }
 
     // Number double with many digits
     {
-        Parser<StandardPolicy> parser("123.456789");
-        auto json = parser.get();
+        auto json = Json::parse("123.456789");
         assert(json.is<double>());
         assert(json.get<double>() == 123.456789);
     }
 
     {
-        Parser<StandardPolicy> parser("0.000001");
-        auto json = parser.get();
+        auto json = Json::parse("0.000001");
         assert(json.is<double>());
         assert(json.get<double>() == 0.000001);
     }
 
     // Number double in scientific notation
     {
-        Parser<StandardPolicy> parser("1e3");
-        auto json = parser.get();
+        auto json = Json::parse("1e3");
         assert(json.is<double>());
         assert(json.get<double>() == 1000.0);
     }
 
     {
-        Parser<StandardPolicy> parser("1E3");
-        auto json = parser.get();
+        auto json = Json::parse("1E3");
         assert(json.is<double>());
         assert(json.get<double>() == 1000.0);
     }
 
     {
-        Parser<StandardPolicy> parser("1e+3");
-        auto json = parser.get();
+        auto json = Json::parse("1e+3");
         assert(json.is<double>());
         assert(json.get<double>() == 1000.0);
     }
 
     {
-        Parser<StandardPolicy> parser("1e-3");
-        auto json = parser.get();
+        auto json = Json::parse("1e-3");
         assert(json.is<double>());
         assert(json.get<double>() == 0.001);
     }
 
     {
-        Parser<StandardPolicy> parser("-2.5E2");
-        auto json = parser.get();
+        auto json = Json::parse("-2.5E2");
         assert(json.is<double>());
         assert(json.get<double>() == -250.0);
     }
 
     {
-        Parser<StandardPolicy> parser("1.0e2");
-        auto json = parser.get();
+        auto json = Json::parse("1.0e2");
         assert(json.is<double>());
         assert(json.get<double>() == 100.0);
     }
 
     {
-        Parser<StandardPolicy> parser("  -1.5e-2  ");
-        auto json = parser.get();
+        auto json = Json::parse("  -1.5e-2  ");
         assert(json.is<double>());
         assert(json.get<double>() == -0.015);
     }
 
     // Number double extreme values
     {
-        Parser<StandardPolicy> parser("1.7976931348623157e308");
-        auto json = parser.get();
+        auto json = Json::parse("1.7976931348623157e308");
         assert(json.is<double>());
         assert(json.get<double>() == 1.7976931348623157e308);
     }
 
     {
-        Parser<StandardPolicy> parser("-1.7976931348623157e308");
-        auto json = parser.get();
+        auto json = Json::parse("-1.7976931348623157e308");
         assert(json.is<double>());
         assert(json.get<double>() == -1.7976931348623157e308);
     }
@@ -431,16 +380,14 @@ int main() {
 
     // String
     {
-        Parser<StandardPolicy> parser(R"("")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("")");
         assert(json.is<std::string>());
         assert(json.get<std::string>().empty());
         assert(json == Json(""));
     }
 
     {
-        Parser<StandardPolicy> parser(R"("hello")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("hello")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "hello");
         assert(json == Json("hello"));
@@ -448,126 +395,110 @@ int main() {
 
     // String with surrounding whitespace
     {
-        Parser<StandardPolicy> parser("  \t\n \"hello\" \n\t  ");
-        auto json = parser.get();
+        auto json = Json::parse("  \t\n \"hello\" \n\t  ");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "hello");
     }
 
     // String containing spaces
     {
-        Parser<StandardPolicy> parser(R"("hello world")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("hello world")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "hello world");
     }
 
     {
-        Parser<StandardPolicy> parser(R"("  leading and trailing  ")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("  leading and trailing  ")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "  leading and trailing  ");
     }
 
     // String with digits and punctuation
     {
-        Parser<StandardPolicy> parser(R"("1234-5678 abc!@#")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("1234-5678 abc!@#")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "1234-5678 abc!@#");
     }
 
     // String with escape: newline
     {
-        Parser<StandardPolicy> parser(R"( "line1\nline2" )");
-        auto json = parser.get();
+        auto json = Json::parse(R"( "line1\nline2" )");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "line1\nline2");
     }
 
     // String with escape: tab
     {
-        Parser<StandardPolicy> parser(R"("col1\tcol2")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("col1\tcol2")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "col1\tcol2");
     }
 
     // String with escape: carriage return
     {
-        Parser<StandardPolicy> parser(R"("a\rb")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("a\rb")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "a\rb");
     }
 
     // String with escape: backspace
     {
-        Parser<StandardPolicy> parser(R"("a\bb")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("a\bb")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "a\bb");
     }
 
     // String with escape: form feed
     {
-        Parser<StandardPolicy> parser(R"("a\fb")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("a\fb")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "a\fb");
     }
 
     // String with escaped quote
     {
-        Parser<StandardPolicy> parser(R"("say \"hi\"")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("say \"hi\"")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "say \"hi\"");
     }
 
     // String with escaped backslash
     {
-        Parser<StandardPolicy> parser(R"("a\\b")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("a\\b")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "a\\b");
     }
 
     // String with escaped solidus
     {
-        Parser<StandardPolicy> parser(R"("a\/b")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("a\/b")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "a/b");
     }
 
     // String with several escapes mixed together
     {
-        Parser<StandardPolicy> parser(R"("\t\n\r\b\f\\\/\"")");
-        auto json = parser.get();
+        auto json = Json::parse(R"("\t\n\r\b\f\\\/\"")");
         assert(json.is<std::string>());
         assert(json.get<std::string>() == "\t\n\r\b\f\\/\"");
     }
 
     // String with unicode escape
     // {
-    //     Parser<StandardPolicy> parser(R"("\u0041")");
-    //     auto json = parser.get();
+    //     auto json = Json::parse(R"("\u0041")");
     //     assert(json.is<std::string>());
     //     assert(json.get<std::string>() == "A");
     // }
 
     // {
-    //     Parser<StandardPolicy> parser(R"("\u0048\u0069")");
-    //     auto json = parser.get();
+    //     auto json = Json::parse(R"("\u0048\u0069")");
     //     assert(json.is<std::string>());
     //     assert(json.get<std::string>() == "Hi");
     // }
 
     // // String containing raw UTF-8
     // {
-    //     Parser<StandardPolicy> parser(R"("你好")");
-    //     auto json = parser.get();
+    //     auto json = Json::parse(R"("你好")");
     //     assert(json.is<std::string>());
     //     assert(json.get<std::string>() == R"(你好)");
     // }
