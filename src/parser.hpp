@@ -3,33 +3,39 @@
 
 #include "scanner.hpp"
 #include "sjson/json.hpp"
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace sjson {
 
+template <typename P>
 class Parser : public ScannerBase {
 public:
     static const unsigned MAX_RECURSION_LEVEL = 1000;
+    using Value = typename P::Value;
 
 private:
-    Json parse_value();
-    Json parse_null();
-    Json parse_bool();
-    Json parse_number();
-    Json parse_string();
-    Json parse_array();
-    Json parse_object();
+    P m_policy;
+
+    Value parse_value();
+    Value parse_null();
+    Value parse_bool();
+    Value parse_number();
+    Value parse_string();
+    Value parse_array();
+    Value parse_object();
 
     int consume_pm_sign(); // plus-minus sign
-    void consume_escape_char(std::string& str);
-    void consume_utf8_char(std::string& str);
+    void consume_escape_char(P::String& str);
+    void consume_utf8_char(P::String& str);
 
 public:
     explicit Parser(std::string_view input) : ScannerBase(input) {}
 
-    Json get() {
+    Value get() {
         skip_whitespace();
         if (m_pos == m_input.size())
             throw gen_exp(SJsonErrorCode::UnexpectedEnd, "Invalid json, it is empty.");
@@ -38,6 +44,69 @@ public:
         if (m_pos != m_input.size())
             throw gen_exp(SJsonErrorCode::UnexpectedToken, "Invalid json, more than one value.");
         return json;
+    }
+};
+
+struct StandardPolicy {
+    using Value = Json;
+    using Array = Json::array_t;
+    using Object = Json::object_t;
+    using String = std::string;
+
+    Value make_null() {
+        return nullptr;
+    }
+
+    Value make_bool(bool value) {
+        return value;
+    }
+
+    Value make_integer(int64_t value) {
+        return value;
+    }
+
+    Value make_float(double value) {
+        return value;
+    }
+
+    Value make_string(String&& value) {
+        return std::move(value);
+    }
+
+    Array make_array() {
+        return {};
+    }
+
+    void array_append(Array& arr, Value&& value) {
+        arr.push_back(std::move(value));
+    }
+
+    Value finish_array(Array&& arr) {
+        return std::move(arr);
+    }
+
+    bool is_empty_array(const Array& arr) const {
+        return arr.size() == 0;
+    }
+
+    Object make_object() {
+        return {};
+    }
+
+    void object_insert(Object& obj, std::pair<std::string&&, Value&&> obj_entry) {
+        obj.insert(obj_entry); // std::move ?
+    }
+
+    Value finish_object(Object&& obj) {
+        return std::move(obj);
+    }
+
+    bool is_empty_object(const Object& obj) const {
+        return obj.size() == 0;
+    }
+
+    bool is_duplicate_key(const Object& obj, String& key) const {
+        return obj.contains(key);
     }
 };
 

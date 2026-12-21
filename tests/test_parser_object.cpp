@@ -10,7 +10,7 @@ using namespace sjson;
 // 期望解析 input 时抛出 SJsonParseError
 static bool parse_throws(std::string_view input) {
     try {
-        Parser parser(input);
+        Parser<StandardPolicy> parser(input);
         (void)parser.get();
     } catch (const SJsonParseError&) {
         return true;
@@ -22,7 +22,7 @@ static bool parse_throws(std::string_view input) {
 
 // 解析 input 并断言顶层是对象，返回对象内容
 static Json::object_t parse_object(std::string_view input) {
-    Parser parser(input);
+    Parser<StandardPolicy> parser(input);
     auto json = parser.get();
     assert(json.is<Json::object_t>());
     return json.get<Json::object_t>();
@@ -31,7 +31,7 @@ static Json::object_t parse_object(std::string_view input) {
 int main() {
     // === 空对象 ===
     {
-        Parser parser("{}");
+        Parser<StandardPolicy> parser("{}");
         auto json = parser.get();
         assert(json.is<Json::object_t>());
         assert(json.get<Json::object_t>().empty());
@@ -496,9 +496,9 @@ int main() {
             return input;
         };
 
-        auto ok = parse_object(nested(Parser::MAX_RECURSION_LEVEL));
+        auto ok = parse_object(nested(Parser<StandardPolicy>::MAX_RECURSION_LEVEL));
         assert(ok.size() == 1);
-        assert(parse_throws(nested(Parser::MAX_RECURSION_LEVEL + 1)));
+        assert(parse_throws(nested(Parser<StandardPolicy>::MAX_RECURSION_LEVEL + 1)));
     }
 
     // 对象结束后还有多余输入

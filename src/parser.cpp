@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string_view>
+#include <utility>
 
 using namespace std;
 using namespace unicode;
@@ -30,51 +31,50 @@ using namespace unicode;
     对于 array 和 object，利用递归实现解析。
  */
 
+// 之所以采用返回值而不是入参，是因为，入参有可能是 array 或 object 代表，有两种可能。
+
 namespace sjson {
 
-Json Parser::parse_value() {
+template <typename P>
+P::Value Parser<P>::parse_value() {
     skip_whitespace();
-    Json json;
     switch (peek()) {
     case '{':
-        json = parse_object();
-        break;
+        return parse_object();
     case '[':
-        json = parse_array();
-        break;
+        return parse_array();
     case '"':
-        json = parse_string();
-        break;
+        return parse_string();
     case 't':
     case 'f':
-        json = parse_bool();
-        break;
+        return parse_bool();
     case 'n':
-        json = parse_null();
-        break;
+        return parse_null();
     default:
-        json = parse_number();
+        return parse_number();
     }
-    return json;
 }
 
 // 这里三种单值（number、bool、null）逻辑都是先找到结尾，然后校验、赋值，最后修改索引
-Json Parser::parse_null() {
+template <typename P>
+P::Value Parser<P>::parse_null() {
     auto end_pos = get_single_end();
-    if (end_pos - m_pos == 4 && consume_if(4, "null")) return Json(nullptr);
+    if (end_pos - m_pos == 4 && consume_if(4, "null")) return m_policy.make_null();
     throw gen_exp(SJsonErrorCode::UnexpectedToken,
                   format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
-Json Parser::parse_bool() {
+template <typename P>
+P::Value Parser<P>::parse_bool() {
     auto end_pos = get_single_end();
-    if (end_pos - m_pos == 4 && consume_if(4, "true")) return Json(true);
-    if (end_pos - m_pos == 5 && consume_if(5, "false")) return Json(false);
+    if (end_pos - m_pos == 4 && consume_if(4, "true")) return m_policy.make_bool(true);
+    if (end_pos - m_pos == 5 && consume_if(5, "false")) return m_policy.make_bool(false);
     throw gen_exp(SJsonErrorCode::UnexpectedToken,
                   format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
-Json Parser::parse_number() {
+template <typename P>
+P::Value Parser<P>::parse_number() {
     auto end_pos = 0;
     char c = peek_unchecked();
     if (std::isdigit(c) || c == '+' || c == '-' || c == '.') {
@@ -87,16 +87,17 @@ Json Parser::parse_number() {
     auto pos = m_pos;
     auto res = parse_int(end_pos);
     if (res.has_value()) {
-        return Json(sign * res.value());
+        return m_policy.make_integer(sign * res.value());
     }
     jump(pos);
-    return Json(sign * parse_double(end_pos));
+    return m_policy.make_float(sign * parse_double(end_pos));
 }
 
-Json Parser::parse_string() {
+template <typename P>
+P::Value Parser<P>::parse_string() {
     assert(peek_unchecked() == '"');
     consume();
-    string str;
+    typename P::String str;
     while (true) {
         const unsigned char c = consume();
         if (c == '\\') {
@@ -114,23 +115,25 @@ Json Parser::parse_string() {
         }
         str.push_back(c);
     }
-    return Json(str);
+    return m_policy.make_string(std::move(str));
 }
 
-Json Parser::parse_array() {
+template <typename P>
+P::Value Parser<P>::parse_array() {
     assert(peek_unchecked() == '[');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > Parser::MAX_RECURSION_LEVEL)
+    if (m_level > Parser<P>::MAX_RECURSION_LEVEL)
         throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
-    Json::array_t arr;
+    auto arr = m_policy.make_array();
     while (true) {
         skip_whitespace();
         if (consume_if(']')) {
-            if (arr.size() > 0) throw gen_exp(SJsonErrorCode::InvalidArray, "Trailing comma");
+            if (!m_policy.is_empty_array(arr))
+                throw gen_exp(SJsonErrorCode::InvalidArray, "Trailing comma");
             break;
         }
-        arr.push_back(parse_value());
+        m_policy.array_append(arr, parse_value());
         skip_whitespace();
         if (!consume_if(',')) {
             if (consume_if(']')) {
@@ -140,32 +143,34 @@ Json Parser::parse_array() {
             }
         }
     }
-    return arr;
+    return m_policy.finish_array(std::move(arr));
 }
 
-Json Parser::parse_object() {
+template <typename P>
+P::Value Parser<P>::parse_object() {
     assert(peek_unchecked() == '{');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > Parser::MAX_RECURSION_LEVEL)
+    if (m_level > Parser<P>::MAX_RECURSION_LEVEL)
         throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
-    Json::object_t obj;
+    auto obj = m_policy.make_object();
     while (true) {
         skip_whitespace();
         if (consume_if('}')) {
-            if (obj.size() > 0) throw gen_exp(SJsonErrorCode::InvalidObject, "Trailing comma");
+            if (!m_policy.is_empty_object(obj))
+                throw gen_exp(SJsonErrorCode::InvalidObject, "Trailing comma");
             break;
         }
         if (peek() != '"')
             throw gen_exp(SJsonErrorCode::InvalidObject, "object key must be string");
-        string key = parse_string().get<string>();
-        if (obj.contains(key))
+        auto key = parse_string().template get<string>();
+        if (m_policy.is_duplicate_key(obj, key))
             throw gen_exp(SJsonErrorCode::DuplicateKey, format("duplicate object key {}", key));
         skip_whitespace();
         if (!consume_if(':'))
             throw gen_exp(SJsonErrorCode::InvalidObject, "object key must followed by a colon");
         skip_whitespace();
-        obj.insert({key, parse_value()});
+        m_policy.object_insert(obj, {std::move(key), parse_value()});
         skip_whitespace();
         if (!consume_if(',')) {
             if (consume_if('}')) {
@@ -175,10 +180,11 @@ Json Parser::parse_object() {
             }
         }
     }
-    return obj;
+    return m_policy.finish_object(std::move(obj));
 }
 
-int Parser::consume_pm_sign() {
+template <typename P>
+int Parser<P>::consume_pm_sign() {
     int sign = 1;
     char c = peek_unchecked();
     if (c == '+') {
@@ -193,7 +199,8 @@ int Parser::consume_pm_sign() {
     return sign;
 }
 
-void Parser::consume_escape_char(string& str) {
+template <typename P>
+void Parser<P>::consume_escape_char(P::String& str) {
     const auto c = consume();
     switch (c) {
     case '"':
@@ -232,7 +239,8 @@ void Parser::consume_escape_char(string& str) {
     }
 }
 
-void Parser::consume_utf8_char(string& str) {
+template <typename P>
+void Parser<P>::consume_utf8_char(P::String& str) {
     std::size_t pos = m_pos - 1;
     auto length = measure_utf8(m_input, pos);
     consume(length - 1);
@@ -240,6 +248,8 @@ void Parser::consume_utf8_char(string& str) {
         str.push_back(m_input[pos + i]);
     }
 }
+
+template class Parser<StandardPolicy>;
 
 } // namespace sjson
 

@@ -5,7 +5,7 @@
 namespace sjson {
 
 Json Json::parse(std::string_view input) {
-    return Parser(input).get();
+    return Parser<StandardPolicy>(input).get();
 }
 
 std::string Json::dump(const SerializeOptions& option) const {
