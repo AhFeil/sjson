@@ -1,0 +1,20 @@
+
+HTTP_PROXY := "http://127.0.0.1:10808"
+
+[arg("model", long="model")]
+[arg("small_model", long="small_model")]
+@ai model="deepseek-flash[1m]" small_model="deepseek-flash":
+  HTTP_PROXY="{{HTTP_PROXY}}" HTTPS_PROXY="{{HTTP_PROXY}}" \
+  ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic" \
+  ANTHROPIC_AUTH_TOKEN="sk-bb703a0c339c4fbf9e8161c5f3b536e6" \
+  API_TIMEOUT_MS=3000000 \
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+  ANTHROPIC_MODEL="{{model}}" \
+  ANTHROPIC_DEFAULT_SONNET_MODEL="{{model}}" \
+  ANTHROPIC_DEFAULT_OPUS_MODEL="{{model}}" \
+  ANTHROPIC_DEFAULT_HAIKU_MODEL="{{small_model}}" \
+  ANTHROPIC_SMALL_FAST_MODEL="{{small_model}}" \
+  CLAUDE_CODE_SUBAGENT_MODEL="{{small_model}}" \
+  CLAUDE_CLAUDE_CODE_EFFORT_LEVEL=max \
+  CLAUDE_CONFIG_DIR="$HOME/claude-model/.sjson" \
+  claude --permission-mode auto

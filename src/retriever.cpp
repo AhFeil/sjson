@@ -1,5 +1,5 @@
+#include "bjson_inner.hpp"
 #include "sjson/bjson.hpp"
-#include "sjson/bjson_inner.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
@@ -103,21 +103,21 @@ Retriever Retriever::operator[](string_view key) const {
     throw runtime_error("it is not object, so key is invalid");
 }
 
-ConstRtvIterator Retriever::begin() const {
+ConstRtvIterator<Retriever> Retriever::begin() const {
     const auto t = m_node.meta.type();
     if (t == JsonType::Array) {
         auto* entry_ptr = m_arena.get<JsonNode>(m_node.container.offset);
-        return ConstRtvIterator(entry_ptr, m_arena);
+        return ConstRtvIterator<Retriever>(entry_ptr, m_arena);
     } else {
         throw runtime_error("not support");
     }
 }
 
-ConstRtvIterator Retriever::end() const {
+ConstRtvIterator<Retriever> Retriever::end() const {
     const auto t = m_node.meta.type();
     if (t == JsonType::Array) {
         auto* node_ptr = m_arena.get<JsonNode>(m_node.container.offset);
-        return ConstRtvIterator(node_ptr + m_node.container.size, m_arena);
+        return ConstRtvIterator<Retriever>(node_ptr + m_node.container.size, m_arena);
     } else {
         throw runtime_error("not support");
     }
@@ -133,14 +133,64 @@ ObjEntry Retriever::keys() const {
     }
 }
 
-ObjMembers Retriever::members() const {
+ObjMembers<Retriever> Retriever::members() const {
     const auto t = m_node.meta.type();
     if (t == JsonType::Object) {
         auto* entry_ptr = m_arena.get<ObjectEntry>(m_node.container.offset);
-        return ObjMembers(entry_ptr, m_node.container.size, m_arena);
+        return ObjMembers<Retriever>(entry_ptr, m_node.container.size, m_arena);
     } else {
         throw runtime_error("not support");
     }
 }
+
+} // namespace bjson
+
+namespace bjson {
+
+ConstKeyIterator::value_type ConstKeyIterator::operator*() const {
+    return m_ptr->get_key(m_arena);
+}
+
+ConstKeyIterator& ConstKeyIterator::operator++() {
+    ++m_ptr;
+    return *this;
+}
+
+ConstKeyIterator ObjEntry::end() const {
+    return ConstKeyIterator(m_entry + m_size, m_arena);
+}
+
+template <typename T>
+ConstRtvIterator<T>::value_type ConstRtvIterator<T>::operator*() const {
+    return value_type(*m_ptr, m_arena);
+}
+
+template <typename T>
+ConstRtvIterator<T>& ConstRtvIterator<T>::operator++() {
+    ++m_ptr;
+    return *this;
+}
+
+template <typename T>
+ObjMemberIterator<T>::value_type ObjMemberIterator<T>::operator*() const {
+    return {m_ptr->get_key(m_arena), Retriever(m_ptr->value, m_arena)};
+}
+
+template <typename T>
+ObjMemberIterator<T>& ObjMemberIterator<T>::operator++() {
+    ++m_ptr;
+    return *this;
+}
+
+template <typename T>
+ObjMemberIterator<T> ObjMembers<T>::end() const {
+    return ObjMemberIterator<T>(m_entry + m_size, m_arena);
+}
+
+// 迭代器模板依赖内部类型 JsonNode/ObjectEntry，定义不在公开头文件中，
+// 这里为公开的 Retriever 显式实例化，保证链接阶段可见。
+template class ConstRtvIterator<Retriever>;
+template class ObjMemberIterator<Retriever>;
+template class ObjMembers<Retriever>;
 
 } // namespace bjson

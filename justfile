@@ -1,7 +1,5 @@
 BUILD_DIR := justfile_directory() / "build"
 
-HTTP_PROXY := "http://127.0.0.1:10808"
-
 BENCH_REPO_URL := "https://github.com/ibireme/yyjson_benchmark.git"
 BENCH_COMMIT := "aeefe6a44f37fccf1f9d730766abab9ffea43c6b"
 BENCH_DIR := justfile_directory() / "yyjson_benchmark"
@@ -32,26 +30,9 @@ BENCH_WRAPPERS := BENCH_PACK_DIR / "wrappers"
 @format:
     find src include tests examples -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +
 
-[arg("model", long="model")]
-[arg("small_model", long="small_model")]
-[arg("yolo", long="yolo", value="--dangerously-skip-permissions")]
-@ai model="deepseek-flash[1m]" small_model="deepseek-flash" yolo="":
-  HTTP_PROXY="{{HTTP_PROXY}}" HTTPS_PROXY="{{HTTP_PROXY}}" \
-  ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic" \
-  ANTHROPIC_AUTH_TOKEN="sk-bb703a0c339c4fbf9e8161c5f3b536e6" \
-  API_TIMEOUT_MS=3000000 \
-  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
-  ANTHROPIC_MODEL="{{model}}" \
-  ANTHROPIC_DEFAULT_SONNET_MODEL="{{model}}" \
-  ANTHROPIC_DEFAULT_OPUS_MODEL="{{model}}" \
-  ANTHROPIC_DEFAULT_HAIKU_MODEL="{{small_model}}" \
-  ANTHROPIC_SMALL_FAST_MODEL="{{small_model}}" \
-  CLAUDE_CODE_SUBAGENT_MODEL="{{small_model}}" \
-  CLAUDE_CLAUDE_CODE_EFFORT_LEVEL=max \
-  CLAUDE_CONFIG_DIR="$HOME/claude-model/.sjson" \
-  claude {{yolo}}
-
 # === 常用配方 ===
+
+import? "justfile.local"
 
 # 创建一个空 commit ，带提交信息模板
 @new:

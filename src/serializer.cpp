@@ -89,19 +89,22 @@ void Serializer::put_int(int64_t value) {
     char buffer[32];
     auto [ptr, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
     if (ec != std::errc{}) {
-        throw SJsonSerializeError(format("number '{}' serialization failed", value));
+        throw SJsonSerializeError(SJsonSerializeErrorCode::NumberSerializationFailed,
+                                  format("number '{}' serialization failed", value));
     }
     m_out.append(buffer, ptr - buffer);
 }
 
 void Serializer::put_double(double value) {
     if (!std::isfinite(value)) {
-        throw SJsonSerializeError(format("number '{}' is not representable in JSON", value));
+        throw SJsonSerializeError(SJsonSerializeErrorCode::NonFiniteNumber,
+                                  format("number '{}' is not representable in JSON", value));
     }
     char buffer[64];
     auto [ptr, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
     if (ec != std::errc{}) {
-        throw SJsonSerializeError(format("number '{}' serialization failed", value));
+        throw SJsonSerializeError(SJsonSerializeErrorCode::NumberSerializationFailed,
+                                  format("number '{}' serialization failed", value));
     }
     m_out.append(buffer, ptr - buffer);
 }
@@ -145,15 +148,19 @@ void Serializer::put_string(const string& value) {
                 }
             } else if (c >= 0x80) {
                 unsigned length;
-                if (m_option.ensure_ascii) {
-                    auto res = decode_utf8(value, i);
-                    length = res.second;
-                    escape_unicode(res.first, m_out);
-                } else {
-                    length = measure_utf8(value, i);
-                    for (int j = 0; j < length; j++) {
-                        m_out.push_back(value[i + j]);
+                try {
+                    if (m_option.ensure_ascii) {
+                        auto res = decode_utf8(value, i);
+                        length = res.second;
+                        escape_unicode(res.first, m_out);
+                    } else {
+                        length = measure_utf8(value, i);
+                        for (int j = 0; j < length; j++) {
+                            m_out.push_back(value[i + j]);
+                        }
                     }
+                } catch (const std::runtime_error& e) {
+                    throw SJsonSerializeError(SJsonSerializeErrorCode::InvalidUtf8, e.what());
                 }
                 i += length - 1;
             } else {

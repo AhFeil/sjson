@@ -1,6 +1,6 @@
 #include "scanner.hpp"
+#include "bjson_inner.hpp"
 #include "helper.hpp"
-#include "sjson/bjson_inner.hpp"
 #include "sjson/exception.hpp"
 #include "unicode.hpp"
 #include <cassert>
@@ -14,6 +14,8 @@
 using namespace std;
 
 namespace bjson {
+
+using namespace sjson;
 
 void JsonScanner::scan_value(ParseStats& stats) {
     switch (peek()) {
@@ -51,7 +53,8 @@ void JsonScanner::scan_string(ParseStats& stats, bool inline_short_str) {
             --length;
             break;
         } else if (c >= 0x00 && c <= 0x1F) {
-            throw sjson::SJsonParseError("Invalid control charactor", m_row, m_column - 1);
+            throw SJsonParseError(SJsonErrorCode::InvalidString, "Invalid control charactor", m_row,
+                                  m_column - 1);
         }
     }
     if (inline_short_str && length <= MAX_INLINE_STRING_SIZE) return;
@@ -62,7 +65,8 @@ void JsonScanner::scan_array(ParseStats& stats) {
     assert(peek_unchecked() == '[');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > JsonScanner::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+    if (m_level > JsonScanner::MAX_RECURSION_LEVEL)
+        throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
 
     stats.containers.emplace_back(0, JsonType::Array);
     auto i = stats.containers.size() - 1;
@@ -71,7 +75,7 @@ void JsonScanner::scan_array(ParseStats& stats) {
     while (true) {
         skip_whitespace();
         if (consume_if(']')) {
-            if (length > 0) throw gen_exp("Trailing comma");
+            if (length > 0) throw gen_exp(SJsonErrorCode::InvalidArray, "Trailing comma");
             break;
         }
         scan_value(stats);
@@ -81,7 +85,7 @@ void JsonScanner::scan_array(ParseStats& stats) {
             if (consume_if(']')) {
                 break;
             } else {
-                throw gen_exp("Unclosed array");
+                throw gen_exp(SJsonErrorCode::InvalidArray, "Unclosed array");
             }
         }
     }
@@ -93,7 +97,8 @@ void JsonScanner::scan_object(ParseStats& stats) {
     assert(peek_unchecked() == '{');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > JsonScanner::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+    if (m_level > JsonScanner::MAX_RECURSION_LEVEL)
+        throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
 
     stats.containers.emplace_back(0, JsonType::Object);
     auto i = stats.containers.size() - 1;
@@ -102,14 +107,16 @@ void JsonScanner::scan_object(ParseStats& stats) {
     while (true) {
         skip_whitespace();
         if (consume_if('}')) {
-            if (length > 0) throw gen_exp("Trailing comma");
+            if (length > 0) throw gen_exp(SJsonErrorCode::InvalidObject, "Trailing comma");
             break;
         }
-        if (peek() != '"') throw gen_exp("object key must be string");
+        if (peek() != '"')
+            throw gen_exp(SJsonErrorCode::InvalidObject, "object key must be string");
         // 未检查重复，在合法情况下，没影响；不合法下，会在解析时抛出异常，没问题
         scan_string(stats, false);
         skip_whitespace();
-        if (!consume_if(':')) throw gen_exp("object key must followed by a colon");
+        if (!consume_if(':'))
+            throw gen_exp(SJsonErrorCode::InvalidObject, "object key must followed by a colon");
         skip_whitespace();
         scan_value(stats);
         ++length;
@@ -118,7 +125,7 @@ void JsonScanner::scan_object(ParseStats& stats) {
             if (consume_if('}')) {
                 break;
             } else {
-                throw gen_exp("Unclosed object");
+                throw gen_exp(SJsonErrorCode::InvalidObject, "Unclosed object");
             }
         }
     }
@@ -148,12 +155,14 @@ optional<int64_t> ScannerBase::parse_int(size_t end_pos) {
             break;
         default:
             if (isdigit(c))
-                throw gen_exp(format("Leading zero is illegal: {}", m_input.substr(m_pos, 2)));
+                throw gen_exp(sjson::SJsonErrorCode::InvalidNumber,
+                              format("Leading zero is illegal: {}", m_input.substr(m_pos, 2)));
             return optional<int64_t>(); // 交给 double 尝试解析
         }
         consume(2);
         if (m_pos == end_pos)
-            throw gen_exp(format("Illegal number: {}", m_input.substr(m_pos - 2, 2)));
+            throw gen_exp(sjson::SJsonErrorCode::InvalidNumber,
+                          format("Illegal number: {}", m_input.substr(m_pos - 2, 2)));
     }
     int64_t v;
     auto result = std::from_chars(m_input.data() + m_pos, m_input.data() + end_pos, v, base);
@@ -171,11 +180,13 @@ double ScannerBase::parse_double(size_t end_pos) {
         jump(end_pos);
         return v;
     }
-    throw gen_exp(format("Failed to parse number: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(sjson::SJsonErrorCode::InvalidNumber,
+                  format("Failed to parse number: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 unsigned char ScannerBase::peek() const {
-    if (m_pos >= m_input.size()) throw gen_exp("Invalid json format");
+    if (m_pos >= m_input.size())
+        throw gen_exp(sjson::SJsonErrorCode::UnexpectedEnd, "Invalid json format");
     return m_input[m_pos];
 }
 
@@ -192,7 +203,7 @@ unsigned char ScannerBase::peek_unchecked() const {
 }
 
 unsigned char ScannerBase::consume() {
-    if (m_pos >= m_input.size()) throw gen_exp("Go to end.");
+    if (m_pos >= m_input.size()) throw gen_exp(sjson::SJsonErrorCode::UnexpectedEnd, "Go to end.");
     ++m_column;
     return m_input[m_pos++];
 }

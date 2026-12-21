@@ -1,7 +1,7 @@
 #ifndef SCANNER_H
 #define SCANNER_H
 
-#include "sjson/bjson_inner.hpp"
+#include "bjson_inner.hpp"
 #include "sjson/exception.hpp"
 #include <cassert>
 #include <cstdint>
@@ -56,8 +56,8 @@ protected:
     void skip_whitespace();
     std::size_t get_single_end() const;
 
-    sjson::SJsonParseError gen_exp(const std::string& msg) const {
-        return sjson::SJsonParseError(msg, m_row, m_column); // 需要换层级，更底层的异常
+    sjson::SJsonParseError gen_exp(sjson::SJsonErrorCode code, const std::string& msg) const {
+        return sjson::SJsonParseError(code, msg, m_row, m_column); // 需要换层级，更底层的异常
     }
 
 public:
@@ -202,10 +202,13 @@ public:
     ParseStats get() {
         ParseStats stats{};
         skip_whitespace();
-        if (m_pos == m_input.size()) throw gen_exp("Invalid json, it is empty.");
+        if (m_pos == m_input.size())
+            throw gen_exp(sjson::SJsonErrorCode::UnexpectedEnd, "Invalid json, it is empty.");
         scan_value(stats);
         skip_whitespace();
-        if (m_pos != m_input.size()) throw gen_exp("Invalid json, more than one value.");
+        if (m_pos != m_input.size())
+            throw gen_exp(sjson::SJsonErrorCode::UnexpectedToken,
+                          "Invalid json, more than one value.");
         return stats;
     }
 };

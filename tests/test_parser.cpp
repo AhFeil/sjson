@@ -26,7 +26,7 @@ static bool parse_throws_at(std::string_view input, unsigned row, unsigned colum
         Parser parser(input);
         (void)parser.get();
     } catch (const SJsonParseError& e) {
-        return e.row_num() == row && e.column_num() == column;
+        return e.row == row && e.column == column;
     } catch (...) {
         return false;
     }

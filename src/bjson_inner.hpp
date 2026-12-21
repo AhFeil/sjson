@@ -1,11 +1,10 @@
 #ifndef BJSON_INNER_H
 #define BJSON_INNER_H
 
+#include "sjson/bjson.hpp"
 #include <cstdint>
-#include <cstdlib>
 #include <stdexcept>
 #include <string_view>
-#include <utility>
 
 namespace bjson {
 
@@ -45,51 +44,6 @@ struct JsonMeta {
 
     void set_aux(uint8_t v) {
         m_value = (m_value & 0x0F) | ((v & 0x0F) << 4);
-    }
-};
-
-class Arena {
-private:
-    std::byte* m_data = nullptr;
-    size_t m_size = 0;
-
-public:
-    Arena() = default;
-    ~Arena();
-
-    Arena(const Arena&) = delete;
-    Arena& operator=(const Arena&) = delete;
-
-    // 如果希望减少手动资源管理，可以考虑让 std::unique_ptr<std::byte[]> 管理内存
-    // 这样移动构造和移动赋值就可以直接 = default，不需要自己实现资源转移。
-    Arena(Arena&& other) noexcept
-        : m_data(std::exchange(other.m_data, nullptr)), m_size(std::exchange(other.m_size, 0)) {}
-    Arena& operator=(Arena&& other) noexcept {
-        if (this == &other) return *this;
-        free(m_data);
-        m_data = std::exchange(other.m_data, nullptr);
-        m_size = std::exchange(other.m_size, 0);
-        return *this;
-    }
-
-    bool allocate(size_t size);
-
-    void* data() noexcept;
-    const void* data() const noexcept;
-
-    size_t size() const noexcept;
-
-    void* get_ptr(uint32_t) noexcept;
-    const void* get_ptr(uint32_t) const noexcept;
-
-    template <typename T>
-    T* get(uint32_t offset) noexcept {
-        return reinterpret_cast<T*>(m_data + offset);
-    }
-
-    template <typename T>
-    const T* get(uint32_t offset) const noexcept {
-        return reinterpret_cast<T*>(m_data + offset);
     }
 };
 

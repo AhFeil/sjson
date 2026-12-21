@@ -31,10 +31,12 @@ public:
 
     Json get() {
         skip_whitespace();
-        if (m_pos == m_input.size()) throw gen_exp("Invalid json, it is empty.");
+        if (m_pos == m_input.size())
+            throw gen_exp(SJsonErrorCode::UnexpectedEnd, "Invalid json, it is empty.");
         auto json = parse_value();
         skip_whitespace();
-        if (m_pos != m_input.size()) throw gen_exp("Invalid json, more than one value.");
+        if (m_pos != m_input.size())
+            throw gen_exp(SJsonErrorCode::UnexpectedToken, "Invalid json, more than one value.");
         return json;
     }
 };
@@ -94,10 +96,13 @@ public:
 
     void construct() {
         skip_whitespace();
-        if (m_pos == m_input.size()) throw gen_exp("Invalid json, it is empty.");
+        if (m_pos == m_input.size())
+            throw gen_exp(sjson::SJsonErrorCode::UnexpectedEnd, "Invalid json, it is empty.");
         construct_value(m_layout.root);
         skip_whitespace();
-        if (m_pos != m_input.size()) throw gen_exp("Invalid json, more than one value.");
+        if (m_pos != m_input.size())
+            throw gen_exp(sjson::SJsonErrorCode::UnexpectedToken,
+                          "Invalid json, more than one value.");
     }
 };
 

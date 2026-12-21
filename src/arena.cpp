@@ -1,4 +1,4 @@
-#include "sjson/bjson_inner.hpp"
+#include "sjson/bjson.hpp"
 #include <cstdlib>
 
 namespace bjson {

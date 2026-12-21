@@ -1,6 +1,6 @@
 #include "parser.hpp"
+#include "bjson_inner.hpp"
 #include "helper.hpp"
-#include "sjson/bjson_inner.hpp"
 #include "unicode.hpp"
 #include <algorithm>
 #include <cassert>
@@ -62,14 +62,16 @@ Json Parser::parse_value() {
 Json Parser::parse_null() {
     auto end_pos = get_single_end();
     if (end_pos - m_pos == 4 && consume_if(4, "null")) return Json(nullptr);
-    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(SJsonErrorCode::UnexpectedToken,
+                  format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_bool() {
     auto end_pos = get_single_end();
     if (end_pos - m_pos == 4 && consume_if(4, "true")) return Json(true);
     if (end_pos - m_pos == 5 && consume_if(5, "false")) return Json(false);
-    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(SJsonErrorCode::UnexpectedToken,
+                  format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 Json Parser::parse_number() {
@@ -78,7 +80,7 @@ Json Parser::parse_number() {
     if (std::isdigit(c) || c == '+' || c == '-' || c == '.') {
         end_pos = get_single_end();
     } else {
-        throw gen_exp(format("Unknow content since: {}", c));
+        throw gen_exp(SJsonErrorCode::UnexpectedToken, format("Unknow content since: {}", c));
     }
 
     int sign = consume_pm_sign();
@@ -107,7 +109,8 @@ Json Parser::parse_string() {
             continue;
         } else if (c >= 0x00 && c <= 0x1F) {
             // -1 是因为上方先消费，位置偏右
-            throw SJsonParseError("Invalid control charactor", m_row, m_column - 1);
+            throw SJsonParseError(SJsonErrorCode::InvalidString, "Invalid control charactor", m_row,
+                                  m_column - 1);
         }
         str.push_back(c);
     }
@@ -118,12 +121,13 @@ Json Parser::parse_array() {
     assert(peek_unchecked() == '[');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+    if (m_level > Parser::MAX_RECURSION_LEVEL)
+        throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
     Json::array_t arr;
     while (true) {
         skip_whitespace();
         if (consume_if(']')) {
-            if (arr.size() > 0) throw gen_exp("Trailing comma");
+            if (arr.size() > 0) throw gen_exp(SJsonErrorCode::InvalidArray, "Trailing comma");
             break;
         }
         arr.push_back(parse_value());
@@ -132,7 +136,7 @@ Json Parser::parse_array() {
             if (consume_if(']')) {
                 break;
             } else {
-                throw gen_exp("Unclosed array");
+                throw gen_exp(SJsonErrorCode::InvalidArray, "Unclosed array");
             }
         }
     }
@@ -143,19 +147,23 @@ Json Parser::parse_object() {
     assert(peek_unchecked() == '{');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+    if (m_level > Parser::MAX_RECURSION_LEVEL)
+        throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
     Json::object_t obj;
     while (true) {
         skip_whitespace();
         if (consume_if('}')) {
-            if (obj.size() > 0) throw gen_exp("Trailing comma");
+            if (obj.size() > 0) throw gen_exp(SJsonErrorCode::InvalidObject, "Trailing comma");
             break;
         }
-        if (peek() != '"') throw gen_exp("object key must be string");
+        if (peek() != '"')
+            throw gen_exp(SJsonErrorCode::InvalidObject, "object key must be string");
         string key = parse_string().get<string>();
-        if (obj.contains(key)) throw gen_exp(format("duplicate object key {}", key));
+        if (obj.contains(key))
+            throw gen_exp(SJsonErrorCode::DuplicateKey, format("duplicate object key {}", key));
         skip_whitespace();
-        if (!consume_if(':')) throw gen_exp("object key must followed by a colon");
+        if (!consume_if(':'))
+            throw gen_exp(SJsonErrorCode::InvalidObject, "object key must followed by a colon");
         skip_whitespace();
         obj.insert({key, parse_value()});
         skip_whitespace();
@@ -163,7 +171,7 @@ Json Parser::parse_object() {
             if (consume_if('}')) {
                 break;
             } else {
-                throw gen_exp("Unclosed object");
+                throw gen_exp(SJsonErrorCode::InvalidObject, "Unclosed object");
             }
         }
     }
@@ -180,7 +188,8 @@ int Parser::consume_pm_sign() {
         sign = -1;
     }
     c = peek();
-    if (c == '+' || c == '-') throw gen_exp("plus-minus sign is more than one");
+    if (c == '+' || c == '-')
+        throw gen_exp(SJsonErrorCode::InvalidNumber, "plus-minus sign is more than one");
     return sign;
 }
 
@@ -218,7 +227,8 @@ void Parser::consume_escape_char(string& str) {
         break;
     }
     default:
-        throw SJsonParseError(format("Invalid escape sequence {}", c), m_row, m_column - 1);
+        throw SJsonParseError(SJsonErrorCode::InvalidEscape,
+                              format("Invalid escape sequence {}", c), m_row, m_column - 1);
     }
 }
 
@@ -234,6 +244,8 @@ void Parser::consume_utf8_char(string& str) {
 } // namespace sjson
 
 namespace bjson {
+
+using namespace sjson;
 
 // cur_node_offset 表示这次构建的节点的在 arena 的索引
 void Parser::construct_value(uint32_t cur_node_offset) {
@@ -266,7 +278,8 @@ void Parser::parse_null(uint32_t cur_node_offset) {
         new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::Null);
         return;
     }
-    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(SJsonErrorCode::UnexpectedToken,
+                  format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 void Parser::parse_bool(uint32_t cur_node_offset) {
@@ -279,7 +292,8 @@ void Parser::parse_bool(uint32_t cur_node_offset) {
         new (m_arena.get_ptr(cur_node_offset)) JsonNode(JsonType::False);
         return;
     }
-    throw gen_exp(format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
+    throw gen_exp(SJsonErrorCode::UnexpectedToken,
+                  format("Unknow flag: {}", m_input.substr(m_pos, end_pos - m_pos)));
 }
 
 void Parser::parse_number(uint32_t cur_node_offset) {
@@ -288,7 +302,7 @@ void Parser::parse_number(uint32_t cur_node_offset) {
     if (std::isdigit(c) || c == '+' || c == '-' || c == '.') {
         end_pos = get_single_end();
     } else {
-        throw gen_exp(format("Unknow content since: {}", c));
+        throw gen_exp(SJsonErrorCode::UnexpectedToken, format("Unknow content since: {}", c));
     }
 
     int sign = consume_pm_sign();
@@ -319,7 +333,8 @@ void Parser::parse_string(uint32_t cur_node_offset, bool inline_short_str) {
             continue;
         } else if (c >= 0x00 && c <= 0x1F) {
             // -1 是因为上方先消费，位置偏右
-            throw sjson::SJsonParseError("Invalid control charactor", m_row, m_column - 1);
+            throw SJsonParseError(SJsonErrorCode::InvalidString, "Invalid control charactor", m_row,
+                                  m_column - 1);
         }
         str.push_back(c);
     }
@@ -337,7 +352,8 @@ void Parser::parse_array(uint32_t cur_node_offset) {
     assert(peek_unchecked() == '[');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+    if (m_level > Parser::MAX_RECURSION_LEVEL)
+        throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
 
     const auto& c = m_stats.get_container_info();
     assert(c.type == JsonType::Array); // 需要注意，如果解析器按键排序，有可能不一样
@@ -350,7 +366,8 @@ void Parser::parse_array(uint32_t cur_node_offset) {
     while (true) {
         skip_whitespace();
         if (consume_if(']')) {
-            if (number < c.element_count) throw gen_exp("Trailing comma");
+            if (number < c.element_count)
+                throw gen_exp(SJsonErrorCode::InvalidArray, "Trailing comma");
             break;
         }
         construct_value(start);
@@ -362,7 +379,7 @@ void Parser::parse_array(uint32_t cur_node_offset) {
             if (consume_if(']')) {
                 break;
             } else {
-                throw gen_exp("Unclosed array");
+                throw gen_exp(SJsonErrorCode::InvalidArray, "Unclosed array");
             }
         }
     }
@@ -386,7 +403,8 @@ void Parser::parse_object(uint32_t cur_node_offset) {
     assert(peek_unchecked() == '{');
     consume();
     CounterGuard cg{m_level};
-    if (m_level > Parser::MAX_RECURSION_LEVEL) throw gen_exp("exceed max recursion");
+    if (m_level > Parser::MAX_RECURSION_LEVEL)
+        throw gen_exp(SJsonErrorCode::MaxDepthExceeded, "exceed max recursion");
 
     const auto& c = m_stats.get_container_info();
     assert(c.type == JsonType::Object);
@@ -399,14 +417,17 @@ void Parser::parse_object(uint32_t cur_node_offset) {
     while (true) {
         skip_whitespace();
         if (consume_if('}')) {
-            if (number < c.element_count) throw gen_exp("Trailing comma");
+            if (number < c.element_count)
+                throw gen_exp(SJsonErrorCode::InvalidObject, "Trailing comma");
             break;
         }
-        if (peek() != '"') throw gen_exp("object key must be string");
+        if (peek() != '"')
+            throw gen_exp(SJsonErrorCode::InvalidObject, "object key must be string");
         parse_string(start, false); // TODO 考虑返回 JsonNode
         const auto* tmp_node = m_arena.get<JsonNode>(start);
         auto key = tmp_node->as_string(m_arena);
-        if (keys.contains(key)) throw gen_exp(format("duplicate object key {}", key));
+        if (keys.contains(key))
+            throw gen_exp(SJsonErrorCode::DuplicateKey, format("duplicate object key {}", key));
         keys.insert(key);
 
         // 由于 parse_string 会在 start 构造 node，实际上只需要 offset 和 size
@@ -416,7 +437,8 @@ void Parser::parse_object(uint32_t cur_node_offset) {
         new (m_arena.get_ptr(start + sizeof(uint32_t))) uint32_t(size);
 
         skip_whitespace();
-        if (!consume_if(':')) throw gen_exp("object key must followed by a colon");
+        if (!consume_if(':'))
+            throw gen_exp(SJsonErrorCode::InvalidObject, "object key must followed by a colon");
         skip_whitespace();
         construct_value(start + offsetof(ObjectEntry, value));
         start += sizeof(ObjectEntry);
@@ -427,7 +449,7 @@ void Parser::parse_object(uint32_t cur_node_offset) {
             if (consume_if('}')) {
                 break;
             } else {
-                throw gen_exp("Unclosed object");
+                throw gen_exp(SJsonErrorCode::InvalidObject, "Unclosed object");
             }
         }
     }
@@ -445,7 +467,8 @@ int Parser::consume_pm_sign() {
         sign = -1;
     }
     c = peek();
-    if (c == '+' || c == '-') throw gen_exp("plus-minus sign is more than one");
+    if (c == '+' || c == '-')
+        throw gen_exp(SJsonErrorCode::InvalidNumber, "plus-minus sign is more than one");
     return sign;
 }
 
@@ -483,7 +506,8 @@ void Parser::consume_escape_char(StrProxy& str) {
         break;
     }
     default:
-        throw sjson::SJsonParseError(format("Invalid escape sequence {}", c), m_row, m_column - 1);
+        throw SJsonParseError(SJsonErrorCode::InvalidEscape,
+                              format("Invalid escape sequence {}", c), m_row, m_column - 1);
     }
 }
 

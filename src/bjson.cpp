@@ -1,8 +1,7 @@
 #include "sjson/bjson.hpp"
+#include "bjson_inner.hpp"
 #include "parser.hpp"
 #include "scanner.hpp"
-#include "sjson/bjson_inner.hpp"
-#include "sjson/json.hpp"
 #include <cassert>
 #include <string>
 
