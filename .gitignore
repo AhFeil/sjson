@@ -2,3 +2,5 @@ build
 .cache
 test_case.md
 /yyjson_benchmark
+
+justfile.local
